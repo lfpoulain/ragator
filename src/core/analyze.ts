@@ -7,7 +7,6 @@ import { ANALYZE_SCHEMA, ANALYZE_SYSTEM_PROMPT, parseAnalysis } from '../prompts
 import { classify, type RoutedQuery } from './classify.js';
 import { asksAboutAction } from './action-proof.js';
 import { lexique, resolveTerm } from './resolve.js';
-import { aliasCanonical, isCanonicalBrand } from '../norm/brands.js';
 import { findSeries, withoutSeries, type Series } from './series.js';
 import { mentionsProject } from './projects.js';
 import { actionTargetForms, coordinatedTargets } from './requirements.js';
@@ -69,20 +68,6 @@ function inCorpus(term: string, words: ReadonlySet<string>): boolean {
   return tokens.length > 0 && tokens.every((t) => words.has(t));
 }
 
-/** Sans LLM : les marques connues (src/norm/brands.ts) citées dans la question. */
-export function knownBrands(question: string): RequiredTerm[] {
-  const tokens = tokenizeText(question).tokens;
-  const found = new Set<string>();
-  for (let i = 0; i < tokens.length; i++) {
-    for (const len of [3, 2, 1]) {
-      const gram = tokens.slice(i, i + len).join(' ');
-      const brand = isCanonicalBrand(gram) ? gram : aliasCanonical(gram);
-      if (brand) found.add(brand);
-    }
-  }
-  return [...found].slice(0, MAX_REQUIRED).map((brand) => ({ term: brand, forms: [brand] }));
-}
-
 /**
  * Exigences proposées par le LLM, ramenées à une forme du corpus ; une exigence introuvable garde sa
  * forme normalisée (aucune vidéo ne la prouvera).
@@ -128,7 +113,7 @@ export async function analyzeQuestion(
   const rules = classify(question);
   const fallback = (note: string | null): QuestionAnalysis => {
     const action = asksAboutAction(question);
-    return { routed: rules, action, projects: [], observed: false, keywords: [], hypothetical: null, source: 'règles', note, required: knownBrands(question),
+    return { routed: rules, action, projects: [], observed: false, keywords: [], hypothetical: null, source: 'règles', note, required: [],
       actionTargets: rules.general && action && !rules.order ? coordinatedTargets(question, []) : [], gesture: null, subject: null, series: null };
   };
   if (!llm) return fallback(null);

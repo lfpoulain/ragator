@@ -412,7 +412,7 @@ docker/         démarrage du conteneur, serveur du juge local (docker/juge)
 tests/          tests unitaires et d'intégration
 ```
 
-La liste des marques reconnues (`src/norm/brands.ts`) est orientée bricolage et électronique : à étoffer pour un autre domaine.
+Aucune liste de marques n'est à tenir : les écritures collée et séparée d'un même nom (« Bambu Lab », `bambulab`) sont rapprochées d'après le corpus lui-même, quelle que soit la chaîne.
 
 ## Licence
 

@@ -245,6 +245,15 @@ import {
     for (const result of filtered.data.results) expect(result.videoId).toBe('cKRqOdTi5yE');
   });
 
+  it('rapproche les écritures collée et séparée d’un nom d’après le corpus, sans liste', async () => {
+    expect((await resolveTerm(pool, 'Bambulab', 'tout', '')).aliases).toEqual(['bambu lab']);
+    // La forme collée n'est proposée que si le corpus l'écrit : ces transcriptions ne disent que « Bambu Lab ».
+    expect((await resolveTerm(pool, 'Bambu Lab', 'tout', '')).aliases).toEqual([]);
+    // « par le » vit partout hors de « parle » ; « glacière » ne se découpe en aucun nom.
+    expect((await resolveTerm(pool, 'parle', 'tout', '')).aliases).toEqual([]);
+    expect((await resolveTerm(pool, 'glacière', 'tout', '')).aliases).toEqual([]);
+  });
+
   it('listerVideos réunit des alternatives sans double compte', async () => {
     const union = await listerVideos(pool, { term: 'nordvpn', alternatives: ['nord vpn', 'nordvpn'], scope: 'tout' });
     expect(union.data.totalEntries).toBe(13);

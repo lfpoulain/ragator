@@ -4,7 +4,6 @@ import type { Pool } from 'pg';
 import { canonicalJson, sha256, textHash } from './hashes.js';
 import { parseCorpusJson, validateCorpusDocument, type CorpusDocument } from './validate.js';
 import { normalizeText } from '../norm/normalize.js';
-import { BRANDS_VERSION } from '../norm/brands.js';
 import { mapSpeaker } from '../norm/speakers.js';
 import { buildDescriptionBlocks } from './description.js';
 import { generateWindows, windowsForEntry } from '../windows/generate.js';
@@ -22,6 +21,7 @@ import {
   CHUNK_SECONDS,
   CONTENT_HASH_VERSION,
   DERIVATION_VERSION,
+  BRANDS_VERSION,
   FORMAT_VERSION,
   STEP_SECONDS,
   WINDOW_SECONDS,

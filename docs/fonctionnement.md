@@ -61,8 +61,8 @@ Chaque fichier est validé contre le schéma, puis découpé en :
 | `chunks` | blocs fixes de 30 s : titre de la vidéo, titres des plans, paroles | l'unité de recherche sémantique « par sujet » |
 
 Chaque entrée reçoit une forme normalisée (`norm_text` : minuscules, accents et
-ponctuation retirés, marques ramenées à une forme canonique — « Nord VPN » →
-`nordvpn`, voir `src/norm/brands.ts`). Une vidéo inchangée (même empreinte) n'est
+ponctuation retirés). Aucun nom n'y est réécrit : les écritures collée et séparée d'un
+même nom sont rapprochées à la question, d'après le corpus (`src/core/resolve.ts`). Une vidéo inchangée (même empreinte) n'est
 pas réécrite ; une vidéo modifiée garde les vecteurs et l'enrichissement des
 blocs dont le texte n'a pas changé.
 

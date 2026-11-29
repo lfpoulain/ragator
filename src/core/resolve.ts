@@ -1,5 +1,4 @@
 import { tokenizeText } from '../norm/normalize.js';
-import { aliasCanonical, variantsOf, isCanonicalBrand } from '../norm/brands.js';
 import type { Db } from '../db/pool.js';
 import type { Scope } from './page.js';
 
@@ -104,11 +103,57 @@ export function nearestWords(
   );
 }
 
-function brandAliasesFor(form: string): string[] {
-  if (isCanonicalBrand(form)) return variantsOf(form);
-  const canonical = aliasCanonical(form);
-  return canonical ? [canonical] : [];
+const spacingCache = new Map<string, string[]>();
+
+/**
+ * Autres écritures d'un même nom dans le corpus : collée pour un nom en deux mots (« home assistant » →
+ * `homeassistant`), séparée pour un mot (« bambulab » → `bambu lab`). Une transcription écrit l'une ou
+ * l'autre au hasard. Aucune liste : la paire n'est retenue que si elle forme un nom dans CE corpus, c'est-à-dire
+ * si l'une de ses moitiés se rencontre surtout dans la paire (« bambu » ne va guère sans « lab »). « par le »
+ * n'est pas une écriture de « parle » : « par » et « le » vivent partout ailleurs.
+ */
+export async function spacingVariants(db: Db, form: string, scope: Scope, corpusVersion: string, collection?: string): Promise<string[]> {
+  const cacheKey = JSON.stringify([form, scope, corpusVersion, collection]);
+  const cached = spacingCache.get(cacheKey);
+  if (cached) return cached;
+  const known = new Set(await lexique(db, scope, corpusVersion, collection));
+  const words = form.split(' ');
+  const pairs: Array<[string, string]> = [];
+  if (words.length === 2 && known.has(words.join('')) && words.join('').length >= MIN_JOINED) {
+    pairs.push([words[0]!, words[1]!]);
+  } else if (words.length === 1 && form.length >= MIN_JOINED && /^[a-z]+$/.test(form)) {
+    for (let i = 2; i <= form.length - 2 && pairs.length < MAX_SPLITS; i++) {
+      if (known.has(form.slice(0, i)) && known.has(form.slice(i))) pairs.push([form.slice(0, i), form.slice(i)]);
+    }
+  }
+  const variants: string[] = [];
+  const column = scopeColumn(scope);
+  for (const [left, right] of pairs) {
+    const { rows } = await db.query<{ together: string; left: string; right: string }>(
+      `SELECT count(*) FILTER (WHERE e.${column} ~* $1) AS together,
+              count(*) FILTER (WHERE e.${column} ~* $2) AS left,
+              count(*) FILTER (WHERE e.${column} ~* $3) AS right
+       FROM entries e
+       WHERE ${scopeKindSql(scope)} AND e.${column} ~* ANY($4::text[])
+         AND ($5::text IS NULL OR e.video_id IN (SELECT video_id FROM videos WHERE collection = $5))`,
+      [...wordPatterns([`${left} ${right}`, left, right]), wordPatterns([left, right]), collection ?? null],
+    );
+    const together = Number(rows[0]?.together ?? 0);
+    const rarest = Math.min(Number(rows[0]?.left ?? 0), Number(rows[0]?.right ?? 0));
+    if (together >= MIN_PAIR_ENTRIES && together >= PAIR_COHESION * rarest) variants.push(words.length === 2 ? words.join('') : `${left} ${right}`);
+  }
+  if (spacingCache.size >= 256) spacingCache.clear();
+  spacingCache.set(cacheKey, variants);
+  return variants;
 }
+
+/** Longueur minimale de la forme collée : en deçà, deux mots courts se soudent en un mot sans rapport. */
+const MIN_JOINED = 5;
+/** Découpes essayées pour un mot : au-delà, c'est un mot ordinaire que le hasard découpe. */
+const MAX_SPLITS = 3;
+/** Entrées où la paire doit se lire, et part des entrées de sa moitié la plus rare qu'elle doit couvrir. */
+const MIN_PAIR_ENTRIES = 2;
+const PAIR_COHESION = 0.5;
 
 /**
  * Résout un terme vers une forme réellement présente dans l'index :
@@ -134,7 +179,7 @@ export async function resolveTerm(
   };
   if (!norm) return result;
 
-  const aliases = brandAliasesFor(norm);
+  const aliases = await spacingVariants(db, norm, scope, corpusVersion, collection);
   const exact = await db.query(
     `SELECT 1 FROM entries e
      WHERE ${scopeKindSql(scope)} AND e.${scopeColumn(scope)} ~* ANY($1::text[])
@@ -157,7 +202,7 @@ export async function resolveTerm(
     ...result,
     canonical: best.word,
     fuzzy: true,
-    aliases: brandAliasesFor(best.word),
+    aliases: await spacingVariants(db, best.word, scope, corpusVersion, collection),
     status: 'resolved',
     suggestions: suggestions.slice(1),
   };

@@ -38,16 +38,10 @@ describe('normalisation', () => {
     expect(normalizeText('INA219')).toContain('ina 219');
   });
 
-  it('conserve bambulab et ajoute sa forme scindée', () => {
-    expect(normalizeText('BambuLab')).toContain('bambulab');
-    expect(normalizeText('BambuLab')).toContain('bambu lab');
-    expect(normalizeText('bamboo lab')).toContain('bambulab');
-  });
-
-  it('n’assimile pas la forme scindée « Bambu Lab » à la forme canonique', () => {
-    const norm = normalizeText('Bambu Lab');
-    expect(norm).toContain('bambu lab');
-    expect(norm).not.toMatch(/\bbambulab\b/);
+  it('ne connaît aucune marque : une écriture reste telle qu’elle est dite', () => {
+    // Les écritures collée et séparée d'un nom se rapprochent à la question, d'après le corpus (resolve.ts).
+    expect(normalizeText('BambuLab')).toBe('bambulab');
+    expect(normalizeText('Bambu Lab')).toBe('bambu lab');
   });
 
   it('ne transforme pas un dérivé non validé en marque', () => {

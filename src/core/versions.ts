@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import { BRANDS_VERSION } from '../norm/brands.js';
+
+/**
+ * Ancienne version de la liste de marques, retirée du code : les écritures d'un même nom sont désormais
+ * cherchées dans le corpus à la question (src/core/resolve.ts). La valeur reste dans l'empreinte pour ne pas
+ * réingérer un corpus dont le texte normalisé garde, sans dommage, les variantes déjà écrites.
+ */
+export const BRANDS_VERSION = '2';
 
 /** Paramètres des dérivés. Tout changement impose une réingestion. */
 export const WINDOW_SECONDS = 120;

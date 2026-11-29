@@ -253,8 +253,8 @@ d’occurrence confirmée, la réponse le précise.
 **Quand** : « toutes les vidéos où… », « combien de fois… », « dans combien de vidéos… »
 (`src/core/exhaustive.ts`, `src/core/list-videos.ts`).
 
-1. **Résolution du terme** vers une forme réellement présente dans l'index, avec ses alias de marque
-   (« Nord VPN » → `nordvpn`, `src/norm/brands.ts`). S'il est absent, la forme la plus proche est
+1. **Résolution du terme** vers une forme réellement présente dans l'index, avec ses autres écritures
+   relevées dans le corpus (« home assistant » ↔ `homeassistant`, `spacingVariants` dans `src/core/resolve.ts`). S'il est absent, la forme la plus proche est
    proposée et signalée.
 2. **Comptage SQL** des lignes qui contiennent le terme entier, vidéo par vidéo, dans la portée
    demandée. La recherche se limite à une vidéo si la question en cite une.

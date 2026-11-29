@@ -28,12 +28,12 @@ function quoted(user: string, proof: string, claim: string, refuse: boolean): st
   });
   afterAll(async () => { await closePool(pool); });
 
-  async function ask(reply: (user: string, attempt: number) => string, asked = question) {
+  async function ask(reply: (user: string, attempt: number) => string, asked = question, analyzer: LlmClient | null = null) {
     let calls = 0;
     const llm: LlmClient = { model: 'rédacteur simulé', available: async () => true, chat: async (_system, user) => reply(user, ++calls) };
     const result = await repondre(pool,
       { question: asked, collection: 'les-freres-poulain', mode: 'court', expand: false },
-      { llm, analyzer: null, embedder: null, judge: null },
+      { llm, analyzer, embedder: null, judge: null },
     );
     return { calls, result };
   }
@@ -63,7 +63,9 @@ function quoted(user: string, proof: string, claim: string, refuse: boolean): st
 
   it('une question qui impose une marque ne se satisfait pas d’une réponse générique sur les batteries', async () => {
     const { result } = await ask((user) => quoted(user, 'avec une batterie de perceuse par exemple', 'Ils alimentent la glacière avec une batterie de perceuse.', false),
-      'Comment utilisent-ils une batterie Ryobi pour leur glacière dans la vidéo Gu8bnHQaG5s ?');
+      'Comment utilisent-ils une batterie Ryobi pour leur glacière dans la vidéo Gu8bnHQaG5s ?',
+      // Le nom imposé vient de l'analyse de la question : le code ne connaît aucune marque.
+      { model: 'analyste simulé', available: async () => true, chat: async () => JSON.stringify({ route: 'chercher', generale: false, action: true, exigences: ['Ryobi'] }) });
     expect(result.claims[0]?.missing).toContain('nom demandé');
     expect(result.answer).not.toContain('Ils alimentent');
   });

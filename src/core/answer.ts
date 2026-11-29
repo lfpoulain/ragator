@@ -7,7 +7,7 @@ import { rankByVideo } from './video-rank.js';
 import { gestureOperation } from './operation.js';
 import { mentionsActionTargets } from './requirements.js';
 import { timestampedLink } from '../links.js';
-import { analyzeQuestion, knownBrands, type QuestionAnalysis } from './analyze.js';
+import { analyzeQuestion, type QuestionAnalysis } from './analyze.js';
 import { buildPassages, CorpusChangedError, evidenceBudgetChars } from './passages.js';
 import { chercherPlan } from './search-plans.js';
 import { chercherInfosVideo } from './video-info.js';
@@ -815,7 +815,7 @@ async function answerQuestion(pool: Pool, input: AnswerInput, options: AnswerOpt
   }
   let validated = validateClaims(raw, gathered.sources, mode, aliases.sourceOf, routed.general && routed.order !== null);
   if (action || observed || (started?.raw && validated.refused && validated.claims.some((c) => c.preuve))) {
-    const required = analysis?.required.length ? analysis.required : knownBrands(question);
+    const required = analysis?.required ?? [];
     const first = assessAction(validated, gathered.sources, mode, question, required, routed.scope);
     validated = first.validated;
     if (first.clue) {

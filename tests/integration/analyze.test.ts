@@ -87,19 +87,21 @@ function analyst(analysis: Record<string, unknown>): LlmClient & { calls: number
     expect(mentions.routed.route).toBe('lister');
   });
 
-  it('conserve l’analyse fraîche et corrige les lectures concurrentes de deux outils de même technologie', async () => {
+  it('conserve l’analyse fraîche et les groupes de cibles tels que le modèle les lit', async () => {
     const question = 'Quand utilisent-ils une ponceuse ou une fraiseuse pneumatique ?';
     const first = analyst({ route: 'chercher', action: true, generale: true, ciblesGeste: [['ponceuse', 'fraiseuse', 'pneumatique']], passage: 'Premier passage proposé.' });
-    const second = analyst({ route: 'chercher', action: false, generale: true, ciblesGeste: [['ponceuse', 'fraiseuse'], ['pneumatique']], passage: 'Nouveau passage proposé.' });
+    const second = analyst({ route: 'chercher', action: true, generale: true, ciblesGeste: [['ponceuse', 'fraiseuse'], ['pneumatique']], passage: 'Nouveau passage proposé.' });
     const a = await analyzeQuestion(pool, question, first);
     const b = await analyzeQuestion(pool, question, second);
     expect(a.source).toBe('llm');
     expect(b.source).toBe('llm');
     expect(a.hypothetical).toBe('Premier passage proposé.');
     expect(b.hypothetical).toBe('Nouveau passage proposé.');
-    expect(a.actionTargets).toEqual(b.actionTargets);
-    expect(a.actionTargets.map(g => g.map(t => t.term))).toEqual([['ponceuse', 'fraiseuse'], ['pneumatique']]);
-    expect((await analyzeQuestion(pool, question, null)).actionTargets).toEqual(a.actionTargets);
+    // Aucun dictionnaire d'outils ne corrige la lecture : « X ou Y pneumatique » se groupe comme le modèle le dit.
+    expect(a.actionTargets.map(g => g.map(t => t.term))).toEqual([['ponceuse', 'fraiseuse', 'pneumatique']]);
+    // Lecture par la grammaire seule : « une ponceuse, ou une fraiseuse pneumatique ».
+    expect(b.actionTargets.map(g => g.map(t => t.term))).toEqual([['ponceuse', 'fraiseuse'], ['ponceuse', 'pneumatique']]);
+    expect((await analyzeQuestion(pool, question, null)).actionTargets).toEqual([]);
   });
 
   it('conserve la cible et le parcours multi-vidéo si le modèle juge précise une question de geste récurrent', async () => {
@@ -166,7 +168,7 @@ function analyst(analysis: Record<string, unknown>): LlmClient & { calls: number
     expect(plan.routed).toMatchObject({ route: 'plan', term: 'peltier' });
   });
 
-  it('exigences : marque ou modèle imposé, ramené à une forme du corpus ; sans LLM, les marques connues', async () => {
+  it('exigences : marque ou modèle imposé, ramené à une forme du corpus ; sans LLM, aucune', async () => {
     const a = await analyzeQuestion(
       pool,
       'La première fois qu’ils utilisent une glacière Peltier',
@@ -177,7 +179,7 @@ function analyst(analysis: Record<string, unknown>): LlmClient & { calls: number
     expect(a.note).toContain('exigence « Peltiier » lue « peltier »');
     const none = await analyzeQuestion(pool, 'Quand parlent-ils du module Peltier ?', analyst({ route: 'chercher', generale: true }));
     expect(none.required).toEqual([]);
-    expect((await analyzeQuestion(pool, 'La première fois qu’ils utilisent une visseuse Ryobi', null)).required).toEqual([{ term: 'ryobi', forms: ['ryobi'] }]);
+    expect((await analyzeQuestion(pool, 'La première fois qu’ils utilisent une visseuse Ryobi', null)).required).toEqual([]);
   });
 
   it('conserve des matières alternatives imposées par un geste sans inventer celle proposée par l’analyse', async () => {

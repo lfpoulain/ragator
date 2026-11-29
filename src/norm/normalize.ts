@@ -1,7 +1,3 @@
-import { aliasCanonical, isCanonicalBrand, variantsOf } from './brands.js';
-
-const MAX_ALIAS_GRAM = 3;
-
 export interface NormalizedText {
   norm: string;
   tokens: string[];
@@ -118,27 +114,6 @@ function canonicalizeToken(token: string): TokenParts {
   return { main: token, variants: [] };
 }
 
-function applyBrands(tokens: string[], variants: string[]): void {
-  const n = tokens.length;
-  for (let i = 0; i < n; i++) {
-    const maxLen = Math.min(MAX_ALIAS_GRAM, n - i);
-    for (let len = maxLen; len >= 1; len--) {
-      const gram = tokens.slice(i, i + len).join(' ');
-      if (isCanonicalBrand(gram)) {
-        for (const variante of variantsOf(gram)) {
-          variants.push(`${gram} ${variante}`);
-        }
-        break;
-      }
-      const canonical = aliasCanonical(gram);
-      if (canonical) {
-        variants.push(`${gram} ${canonical}`);
-        break;
-      }
-    }
-  }
-}
-
 export function tokenizeText(input: string): NormalizedText {
   const folded = foldAccents(input).replace(/(\d),(\d)/g, '$1.$2');
   const rawTokens = tokenize(folded);
@@ -155,7 +130,6 @@ export function tokenizeText(input: string): NormalizedText {
       }
     }
   }
-  applyBrands(mains, variants);
   const norm = variants.length
     ? `${mains.join(' ')} | ${variants.join(' ')}`
     : mains.join(' ');
