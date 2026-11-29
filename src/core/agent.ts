@@ -287,10 +287,16 @@ export function renderWritten(written: Written[], sources: ReadonlyMap<string, A
 }
 
 export async function repondreAgent(pool: Pool, input: AnswerInput, options: AnswerOptions = {}): Promise<AnswerResult> {
+  return approfondir(pool, await repondre(pool, { ...input, mode: 'détaillé' }, options), input, options);
+}
+
+/**
+ * Approfondit une réponse déjà obtenue : recherches complémentaires au besoin, puis rédaction. Séparé de
+ * `repondreAgent` pour comparer deux rédactions sur la même première réponse (banc d'évaluation).
+ */
+export async function approfondir(pool: Pool, first: AnswerResult, input: AnswerInput, options: AnswerOptions = {}): Promise<AnswerResult> {
   const startedAt = Date.now();
-  const question = input.question;
   const progress = options.onProgress ?? (() => {});
-  const first = await repondre(pool, { ...input, mode: 'détaillé' }, options);
   const llm = options.llm !== undefined ? options.llm : llmFromConfig(pool);
   // Une demande de précision attend la réponse de la personne. Sans modèle, rien pour juger ni rédiger.
   // Tout le reste passe par la rédaction, décompte exact et repli extractif compris.
