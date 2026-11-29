@@ -259,7 +259,7 @@ Pour voir la progression d’une réponse au fil de l’eau derrière Caddy, ajo
 | Juge | OpenRouter (modèle de décision au choix), OpenAI (API Decisions), local | `typesafe/jev-1.13`, `gpt-6-luna`, Aplomb 1 |
 | Vecteurs | OpenRouter, local | pplx-embed-v1-4b des deux côtés |
 
-Les vecteurs gardent le même encodeur : changer le fournisseur des réponses ou du juge ne demande aucune réindexation. Avec Claude, la réflexion ne se coupe pas : Ragator demande l’effort le plus bas, et un refus de sécurité est repris par le modèle de repli d’Anthropic quand le modèle choisi le permet. Les seuils du juge sont mesurés pour JEV (0,3) et Aplomb (0,4) ; celui d’OpenAI (0,4) et celui d’un autre modèle de décision ne le sont pas encore : `JUDGE_THRESHOLD` les règle.
+Les vecteurs gardent le même encodeur : changer le fournisseur des réponses ou du juge ne demande aucune réindexation. Avec Claude, la réflexion ne se coupe pas : Ragator demande l’effort le plus bas, et un refus de sécurité est repris par le modèle de repli d’Anthropic quand le modèle choisi le permet. Les seuils du juge sont mesurés pour JEV (0,3), Aplomb (0,4) et OpenAI (0,4 : ses probabilités sont tranchées, le seuil y compte peu entre 0,3 et 0,55). Celui d’un autre modèle de décision par OpenRouter ne l’est pas : `JUDGE_THRESHOLD` le règle.
 
 | Onglet | Rôle |
 |---|---|

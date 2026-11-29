@@ -241,7 +241,9 @@ function openAiModels(env: NodeJS.ProcessEnv, stored: StoredSettings): Pick<Mode
   return {
     llm: { api: 'openai', baseUrl: OPENAI_BASE_URL, apiKey, model, enrichModel: model, timeoutMs: 90_000, parallel: 16, contextTokens: 32_768,
       proof: false, enrichTokensPerBlock: 80, speculate: true },
-    // L'API Decisions ne sert que ce modèle. Seuil non mesuré sur le banc : 0,4 par prudence, réglable (JUDGE_THRESHOLD).
+    // L'API Decisions ne sert que ce modèle. Seuil mesuré sur les 21 questions générales du banc (404 vidéos,
+    // 4 164 décisions) : ses probabilités sont tranchées (69 % sous 0,1, 15 % au-dessus de 0,9), si bien que le
+    // seuil compte peu. De 0,3 à 0,55 le compromis rappel / précision ne bouge pas (F1 0,59 à 0,60) ; 0,4 est gardé.
     judge: { kind: 'openai', label: 'GPT-6 Luna', baseUrl: OPENAI_BASE_URL, apiKey, model: DEFAULT_OPENAI_MODEL, parallel: 16,
       threshold: probabilityFromEnv('JUDGE_THRESHOLD', env.JUDGE_THRESHOLD, 0.4) },
   };
