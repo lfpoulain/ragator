@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { answerByVideo, judgeInWaves, packVideoBatches } from '../../src/core/general.js';
+import { gestureOperation, gestureWords, type Gesture } from '../../src/core/operation.js';
+
+/** Vocabulaire que l'analyse de la question donnerait pour ces gestes. */
+const SOUDER: Gesture = { infinitives: ['souder'], forms: ['soude', 'soudent', 'soudons', 'soudait', 'soudant'], participles: ['soudé', 'soudée', 'soudés', 'soudées'], nouns: ['soudure', 'soudage'] };
+const DECOUPER: Gesture = { infinitives: ['découper'], forms: ['découpe', 'découpent', 'découpons', 'découpait', 'découpant'], participles: ['découpé', 'découpée', 'découpés', 'découpées'], nouns: ['découpe', 'découpage'] };
+const GRAVER_OU_DECOUPER: Gesture = { infinitives: ['graver', 'découper'], forms: ['grave', 'gravent', 'gravant', ...DECOUPER.forms], participles: ['gravé', 'gravée', ...DECOUPER.participles], nouns: ['gravure', ...DECOUPER.nouns] };
 import type { CorpusDocument } from '../../src/core/validate.js';
 import type { PromptWindow, WrittenVideo } from '../../src/prompts/answer.js';
 
@@ -143,7 +149,10 @@ describe('preuves dans un lot de vidéos des Frères Poulain', () => {
         .mockResolvedValueOnce(response === null ? 'invalide' : JSON.stringify({ videos: [response] }));
       const llm = { model: 'rédacteur simulé', available: async () => true, chat };
       const { raw } = await answerByVideo(llm, { model: 'juge', judge: async () => [0.9] }, 0.4, question,
-        [{ ...windows[0]!, entries: [{ ...plan, uncertainties }, neighbor] }], (id) => id, { rankedIds: ['s1'] });
+        [{ ...windows[0]!, entries: [{ ...plan, uncertainties }, neighbor] }], (id) => id, { rankedIds: ['s1'],
+          operation: gestureOperation(GRAVER_OU_DECOUPER),
+          // Les deux machines sont nommées d'après leur geste : son vocabulaire les atteste.
+          actionTargets: [['decoupeuse', 'graveuse'].map((term) => ({ term, forms: [term, ...gestureWords(GRAVER_OU_DECOUPER)] })), [{ term: 'laser', forms: ['laser'] }]] });
       return { chat, claims: JSON.parse(raw).claims };
     };
     const recovered = await tryAgain(accepted);
@@ -176,7 +185,7 @@ describe('preuves dans un lot de vidéos des Frères Poulain', () => {
           preuve: lines[0], sourceIds: ['s1'], ligneGeste: 's1' }] }) };
       const result = await answerByVideo(writer, { model: 'juge', judge: async () => [0.9] }, 0.4,
         'Quand soudent-ils du métal ?', [{ ...original, entries }], (id) => id,
-        { rankedIds: ['s1'], actionTargets: [[{ term: 'métal', forms: ['metal'] }]] });
+        { rankedIds: ['s1'], actionTargets: [[{ term: 'métal', forms: ['metal'] }]], operation: gestureOperation(SOUDER) });
       return JSON.parse(result.raw).claims;
     }
     expect(await check([wrong])).toEqual([]);
@@ -239,6 +248,7 @@ describe('preuves dans un lot de vidéos des Frères Poulain', () => {
       const onBatch = vi.fn();
       const { raw } = await answerByVideo(llm, judge, 0.4, question, [passage], (s) => s, {
         actionTargets: [[{ term: 'feutre', forms: ['feutre'] }, { term: 'cuir', forms: ['cuir'] }]],
+        operation: gestureOperation(DECOUPER),
       }, { onBatch });
       return { claims: JSON.parse(raw).claims, onBatch };
     };

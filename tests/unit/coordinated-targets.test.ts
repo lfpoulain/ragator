@@ -3,44 +3,29 @@ import { actionTargetForms, coordinatedTargets, mentionsActionTargets } from '..
 
 const groups = (...clauses: string[][]) => clauses.map((clause) => clause.map((term) => ({ term, forms: [term] })));
 
-describe('matière d’un geste dans un passage', () => {
+describe('cible d’un geste dans un passage', () => {
+  // Les membres d'une catégorie viennent de l'analyse de la question : le code n'en connaît aucun.
+  const metal = [[{ term: 'metal', forms: actionTargetForms('metal', ['metallique', 'metalliques', 'acier', 'aluminium', 'cuivre']) }]];
   const target = (term: string) => [[{ term, forms: actionTargetForms(term) }]];
-  it('reconnaît la famille du matériau nommé dans la citation', () => {
-    expect(mentionsActionTargets(target('metaux'), ['Elle plie la tôle en aluminium.'])).toBe(true);
-    expect(mentionsActionTargets(target('metal'), ['Il ajuste les pieds métalliques de la table.'])).toBe(true);
-    expect(mentionsActionTargets(target('metal'), ['La pièce est en plastique. On aurait pu utiliser de l’acier.'])).toBe(false);
-    expect(mentionsActionTargets(target('metal'), ['Le fer à souder fond le plastique.'])).toBe(false);
+  it('reconnaît un membre de la catégorie nommée par la question', () => {
+    expect(mentionsActionTargets(metal, ['Elle plie la tôle en aluminium.'])).toBe(true);
+    expect(mentionsActionTargets(metal, ['Il ajuste les pieds métalliques de la table.'])).toBe(true);
+    expect(mentionsActionTargets(metal, ['La pièce est en plastique. On aurait pu utiliser de l’acier.'])).toBe(false);
+    expect(mentionsActionTargets(metal, ['Le fer à souder fond le plastique.'])).toBe(false);
   });
-  it('garde le matériau précis quand il est imposé par la question', () => {
+  it('sans équivalent donné, seul le mot de la question (singulier ou pluriel) atteste la cible', () => {
+    expect(actionTargetForms('acier')).toEqual(['acier', 'aciers']);
     expect(mentionsActionTargets(target('acier'), ['Ils plient une plaque de métal.'])).toBe(false);
     expect(mentionsActionTargets(target('acier'), ['Ils plient une plaque en aluminium.'])).toBe(false);
+  });
+  it('un outil nommé d’après son geste est attesté par le vocabulaire de ce geste', () => {
+    const tools = [[{ term: 'tondeuse', forms: actionTargetForms('tondeuse', ['tondre', 'tond', 'tondent', 'tonte']) }]];
+    expect(mentionsActionTargets(tools, ['La tonte du talus commence.'])).toBe(true);
+    expect(mentionsActionTargets(tools, ['Ils taillent la haie.'])).toBe(false);
   });
 });
 
 describe('objets coordonnés dans une demande d’usage', () => {
-  it('retrouve le procédé même si les extraits ne reprennent pas le nom de la machine', () => {
-    const question = 'Quand utilisent-ils une découpeuse ou une graveuse laser ?';
-    for (const raw of [groups(['decoupeuse', 'graveuse'], ['laser']), groups(['decoupeuse', 'graveuse', 'laser']), groups(['laser']), []]) {
-      const targets = coordinatedTargets(question, raw);
-      expect(targets.map(g => g.map(t => t.term))).toEqual([['decoupeuse', 'graveuse'], ['laser']]);
-      expect(mentionsActionTargets(targets, ['Le laser grave un motif sur la plaque.'])).toBe(true);
-      expect(mentionsActionTargets(targets, ['La machine coupe le bois au laser.'])).toBe(true);
-      expect(mentionsActionTargets(targets, ['La découpeuse vinyle découpe les lettres.'])).toBe(false);
-      expect(mentionsActionTargets(targets, ['La grille du scanner laser apparaît sur sa main.'])).toBe(false);
-    }
-  });
-
-  it('applique la technologie aux deux outils et conserve les autres conditions explicites', () => {
-    const question = 'Quand se servent-ils d’une ponceuse ou d’une fraiseuse pneumatique sur du verre ?';
-    const targets = coordinatedTargets(question, groups(['ponceuse', 'fraiseuse'], ['pneumatique'], ['verre']));
-    expect(mentionsActionTargets(targets, ['Ils usinent le verre au moyen de la fraiseuse pneumatique.'])).toBe(true);
-    expect(mentionsActionTargets(targets, ['Le ponçage du verre est réalisé par leur machine pneumatique.'])).toBe(true);
-    expect(mentionsActionTargets(targets, ['Le ponçage électrique du verre commence.'])).toBe(false);
-    expect(mentionsActionTargets(targets, ['Ils fraisent du bois avec la machine pneumatique.'])).toBe(false);
-    const mixed = coordinatedTargets(question, groups(['ponceuse', 'fraiseuse'], ['pneumatique', 'verre']));
-    expect(mentionsActionTargets(mixed, ['Ils fraisent du bois avec la machine pneumatique.'])).toBe(false);
-  });
-
   it('ne propage pas une technologie au premier outil quand il en impose une autre', () => {
     const question = 'Quand utilisent-ils une découpeuse vinyle ou une graveuse laser ?';
     const targets = coordinatedTargets(question, groups(['decoupeuse', 'graveuse'], ['vinyle', 'laser']));

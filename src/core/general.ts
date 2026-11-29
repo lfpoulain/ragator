@@ -12,8 +12,7 @@ import { contentTokens } from '../norm/stopwords.js';
 import type { Scope } from './page.js';
 import { evidenceBudgetChars } from './passages.js';
 import { sortByDate } from './video-rank.js';
-import { questionOperation } from './operation.js';
-import { sharedToolTargets } from './tool-functions.js';
+import type { OperationMatch } from './operation.js';
 
 /**
  * Questions générales (« quand utilisent-ils X ? ») : le juge (JEV) note chaque vidéo
@@ -84,9 +83,8 @@ function operationContext(text: string): string | undefined {
 
 /** Une ligne classée par la recherche, par vidéo. Un résultat de recherche reste une piste si la rédaction échoue. */
 export function retrievedClues(
-  rankedIds: Iterable<string>, sources: ReadonlyMap<string, AnswerSource>, scope: Scope, targets: RequiredTerm[][], limit: number, question: string,
+  rankedIds: Iterable<string>, sources: ReadonlyMap<string, AnswerSource>, scope: Scope, targets: RequiredTerm[][], limit: number, operation: OperationMatch | null,
 ): Claim[] {
-  const operation = questionOperation(question);
   const ids = [...rankedIds];
   // Une parole voisine peut porter le matériau qui a déclenché la recherche. La ligne suivante du
   // même passage peut à elle seule montrer le geste et sa cible. Elle reste une piste en cas de panne.
@@ -169,6 +167,8 @@ export async function answerByVideo(
     scope?: Scope;
     /** Ligne « Corpus : … » en tête du message de rédaction. */
     corpus?: string | null;
+    /** Contrôle du geste demandé (vocabulaire donné par l'analyse) ; absent sans geste précis. */
+    operation?: OperationMatch | null;
   } = {},
   progress: {
     onJudge?: (videos: number) => void;
@@ -186,7 +186,7 @@ export async function answerByVideo(
     videos.set(window.videoId, video);
   }
   const { order = null, required = [], actionTargets = [], corpus = null, scope = 'tout' } = options;
-  const operation = questionOperation(question);
+  const operation = options.operation ?? null;
   const groups = requiredGroups(question, required);
   const quoteUses = (actionTargets.length > 0 || operation !== null) && !/\b(?:pourquoi|comment|expliquez?|expliquent|raison[s]?|dans quel but|dans quel objectif|quel(?:le)?s? (?:effets?|avantages?|cons[eé]quences?))\b/iu.test(question);
   // Le titre et les autres passages peuvent proposer la vidéo sans justifier la marque à l'instant cité.
@@ -239,7 +239,8 @@ export async function answerByVideo(
   const words = contentTokens(tokenizeText(question).tokens);
   const inScope = (s: AnswerSource) => inRequestedScope(s, scope);
   const requiredTerms = required.map((r) => r.term);
-  const toolUse = quoteUses && sharedToolTargets(question) !== null;
+  // Geste précis sur une cible nommée : une vidéo écartée peut être relue sur le plan qui montre ce geste.
+  const toolUse = quoteUses && operation !== null && actionTargets.length > 0;
   const directPlan = (source: AnswerSource) => source.kind === 'visuel' && inScope(source) &&
     operation?.shown(operationText(source)) && !operationContext(source.excerpt) &&
     mentionsActionTargets(actionTargets, [source.excerpt]) && !missingIn([source], false);
@@ -385,7 +386,7 @@ export async function answerByVideo(
   const claims = written.flatMap((w) => w.claims);
   if (failed.length && options.rankedIds) {
     const unwritten = new Map(failed.flatMap((w) => w.unwritten.map((s) => [s.sourceId, s] as const)));
-    const clues = retrievedClues(options.rankedIds, unwritten, scope, actionTargets, 6, question)
+    const clues = retrievedClues(options.rankedIds, unwritten, scope, actionTargets, 6, operation)
       .map((clue) => ({ ...clue, sourceIds: clue.sourceIds.map(idOf) }));
     claims.push(...clues);
     if (clues.length) progress.onBatch?.(clues);

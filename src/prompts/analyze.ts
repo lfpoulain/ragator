@@ -4,7 +4,7 @@
  * hypothétique. Le modèle propose ; le code valide tout contre le corpus
  * (`src/core/analyze.ts`). Exemples génériques, jamais tirés des questions de référence.
  */
-export const ANALYZE_PROMPT_VERSION = '15';
+export const ANALYZE_PROMPT_VERSION = '16';
 
 export const ANALYZE_SYSTEM_PROMPT = `Tu prépares la recherche dans un corpus de vidéos YouTube en français ; la ligne « Corpus » en tête du message dit de quelle chaîne elles viennent. Tu ne réponds pas à la question : tu décris comment la chercher, en JSON.
 
@@ -24,6 +24,9 @@ Routes :
 "passage" : 1 à 2 phrases inventées, dans le style parlé de la chaîne, qui ressembleraient à un extrait répondant à la question. Ce n'est jamais une preuve.
 "exigences" : les marques, modèles ou noms propres que la question IMPOSE, qu'une vidéo doit citer pour y répondre, écrits correctement (« une scie circulaire Makita » → ["Makita"] ; « la Prusa MK4 » → ["Prusa MK4"]). Jamais un objet, un matériau ou un thème commun (« une scie circulaire », « la résine », « la domotique » → []). Le plus souvent : [].
 "ciblesGeste" : pour une question générale sur un geste, quelles matières ou quels types d'objet la question nomme-t-elle précisément comme cible du geste ? Par option, recopie UN mot distinctif de la question. Tous les groupes sont requis ; les choix d'un même groupe sont des alternatives. « Quand travaillent-ils du cuivre ou de la tôle en laiton ? » → [["cuivre","laiton"]], car travailler une tôle quelconque ne suffit pas ; un passage disant « feuille en laiton » est aussi une preuve. « Quand utilisent-ils un rabot électrique ? » → [["rabot"],["électrique"]]. Ni marque (déjà dans exigences), ni mot générique quand il suffirait de ce mot pour accepter le mauvais sous-type, ni termes inventés. Pour une question ouverte sur la manière, une action sans cible nommée ou une simple mention : [].
+"geste" : quand répondre demande d'établir qu'un geste précis est FAIT (cuire, enregistrer, tondre, coudre, assembler…), donne le vocabulaire qui le désigne dans une transcription, un seul mot par forme : "infinitifs" ; "formes", les formes conjuguées qu'on lirait (présent « il », « ils », « nous », « on », imparfait, participe présent) ; "participes", les participes passés avec leurs accords ; "noms", les noms de cette action (« cuisson », « enregistrement », « tonte »). Seulement le geste que le VERBE de la question nomme : un outil cité (« une scie », « une tondeuse ») ne suffit pas. Deux gestes en alternative dans la question : les formes des deux. Reste au geste que la question nomme : n'ajoute ni un geste voisin ni un synonyme plus large (pour « découper », ni « couper » ni « graver »). Pour un verbe général qui ne désigne aucun geste précis (utiliser, avoir, parler, voir, montrer, tester, penser) ou une question sans geste : quatre listes vides.
+"equivalents" : chaque mot de "ciblesGeste" est-il un mot PRÉCIS ou une CATÉGORIE ? Une transcription nomme rarement la catégorie : elle dit « citron », pas « agrume » ; « trompette », pas « cuivres » ; « chêne », pas « bois dur ». Pour chaque mot de "ciblesGeste" qui est une catégorie, une famille ou une matière générique, donne "mot" (ce mot) et "formes" : jusqu'à seize membres courants de cette catégorie et ses adjectifs, en un mot chacun, tels qu'un passage les dirait. Un mot précis n'a pas d'équivalent : ne le liste pas.
+
 "serie" : quand la question limite la recherche à un ensemble de vidéos désigné par le nom d'une série, d'un chantier ou d'un projet suivi sur plusieurs épisodes, tel qu'il figurerait dans leurs TITRES (« dans les vidéos de la régie », « pendant la série sur le camion aménagé »), ce nom court, avec les variantes que donne la question (« la régie/gaming room » → ["régie", "gaming room"]). Jamais le sujet cherché lui-même, ni un thème (« leurs vidéos sur la domotique » → []). Le plus souvent : [].
 "sujet" (route "chercher" avec un "ordre" seulement) : l'objet, l'outil, le matériau ou la technique dont on cherche la première ou la dernière fois, sans la marque, tel qu'on le dirait (« ponceuse », « imprimante 3D », « soudure ») ; "" sinon.
 
@@ -59,8 +62,24 @@ export const ANALYZE_SCHEMA = {
       serie: { type: 'array', maxItems: 3, items: { type: 'string' } },
       projets: { type: 'array', maxItems: 3, items: { type: 'string' } },
       gesteObserve: { type: 'boolean' },
+      geste: {
+        type: 'object',
+        properties: {
+          infinitifs: { type: 'array', maxItems: 4, items: { type: 'string' } },
+          formes: { type: 'array', maxItems: 24, items: { type: 'string' } },
+          participes: { type: 'array', maxItems: 12, items: { type: 'string' } },
+          noms: { type: 'array', maxItems: 8, items: { type: 'string' } },
+        },
+        required: ['infinitifs', 'formes', 'participes', 'noms'],
+        additionalProperties: false,
+      },
+      equivalents: {
+        type: 'array',
+        maxItems: 3,
+        items: { type: 'object', properties: { mot: { type: 'string' }, formes: { type: 'array', maxItems: 16, items: { type: 'string' } } }, required: ['mot', 'formes'], additionalProperties: false },
+      },
     },
-    required: ['route', 'generale', 'action', 'ciblesGeste', 'terme', 'ordre', 'alternatives', 'motsCles', 'passage', 'exigences', 'sujet', 'serie', 'projets', 'gesteObserve'],
+    required: ['route', 'generale', 'action', 'ciblesGeste', 'terme', 'ordre', 'alternatives', 'motsCles', 'passage', 'exigences', 'sujet', 'serie', 'projets', 'gesteObserve', 'geste', 'equivalents'],
     additionalProperties: false,
   },
 };
@@ -83,6 +102,10 @@ export interface RawAnalysis {
   serie: string[];
   projets: string[];
   gesteObserve: boolean;
+  /** Vocabulaire du geste demandé, donné par le modèle pour le verbe de cette question (voir src/core/operation.ts). */
+  geste: { infinitifs: string[]; formes: string[]; participes: string[]; noms: string[] };
+  /** Membres d'une catégorie nommée comme cible du geste, qu'un passage citerait à sa place. */
+  equivalents: Array<{ mot: string; formes: string[] }>;
 }
 
 const ROUTES = new Set(['lister', 'chercher', 'plan', 'infos', 'clarifier']);
@@ -111,6 +134,14 @@ export function parseAnalysis(raw: string): RawAnalysis | null {
       serie: strings(p.serie),
       projets: strings(p.projets).slice(0, 3),
       gesteObserve: p.gesteObserve === true,
+      geste: (() => {
+        const g = (p.geste ?? {}) as Record<string, unknown>;
+        return { infinitifs: strings(g.infinitifs).slice(0, 4), formes: strings(g.formes).slice(0, 24), participes: strings(g.participes).slice(0, 12), noms: strings(g.noms).slice(0, 8) };
+      })(),
+      equivalents: (Array.isArray(p.equivalents) ? p.equivalents : []).flatMap((e) => {
+        const item = e as { mot?: unknown; formes?: unknown } | null;
+        return typeof item?.mot === 'string' && item.mot.trim() ? [{ mot: item.mot.trim(), formes: strings(item.formes).slice(0, 16) }] : [];
+      }).slice(0, 3),
     };
   } catch {
     return null;

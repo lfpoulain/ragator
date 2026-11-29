@@ -4,8 +4,7 @@ import { MAX_HISTORY_TURNS, resolveFollowUp, sceneRefs, type SceneRef, type Turn
 import { answerFromScenes } from './scene-memory.js';
 import { chercher, type SearchResult } from './search.js';
 import { rankByVideo } from './video-rank.js';
-import { questionOperation } from './operation.js';
-import { sharedToolTargets } from './tool-functions.js';
+import { gestureOperation } from './operation.js';
 import { mentionsActionTargets } from './requirements.js';
 import { timestampedLink } from '../links.js';
 import { analyzeQuestion, knownBrands, type QuestionAnalysis } from './analyze.js';
@@ -206,7 +205,7 @@ async function gatherSearch(
       ? await expandQuery(pool, question, llm, routed.collection)
       : null;
   const wide = routed.general && input.wide && input.maxEvidence === undefined;
-  const toolUse = wide && routed.scope !== 'ecran' && sharedToolTargets(question) ? questionOperation(question) : null;
+  const toolUse = wide && routed.scope !== 'ecran' && analysis?.actionTargets.length ? gestureOperation(analysis.gesture) : null;
   const focusToolScene = toolUse ? (window: SearchResult): SearchResult | undefined => {
     // Les descriptions complètes et leurs titres seront relus dans le même état du corpus.
     // Une entrée qui établit déjà le geste dans son propre texte peut guider le cadrage des 90 s.
@@ -754,7 +753,7 @@ async function answerQuestion(pool: Pool, input: AnswerInput, options: AnswerOpt
   const action = (routed.route === 'chercher' || routed.route === 'plan') && !routed.general && (analysis?.action ?? asksAboutAction(question));
   const writerFallback = (reason: string, extra: Partial<AnswerResult>): AnswerResult => {
     if (!action || !gathered.rankedIds) return extractive(reason, extra);
-    const clues = retrievedClues(gathered.rankedIds, gathered.sources, routed.scope, analysis?.actionTargets ?? [], mode === 'court' ? 3 : 6, question);
+    const clues = retrievedClues(gathered.rankedIds, gathered.sources, routed.scope, analysis?.actionTargets ?? [], mode === 'court' ? 3 : 6, gestureOperation(analysis?.gesture));
     if (!clues.length) return result({ ...extra, answer: REFUSAL, refused: true, sources: [], degraded: true, degradedReason: reason });
     const citedSourceIds = clues.flatMap((clue) => clue.sourceIds);
     return result({
@@ -791,6 +790,7 @@ async function answerQuestion(pool: Pool, input: AnswerInput, options: AnswerOpt
           rankedIds: gathered.rankedIds ?? [],
           scope: routed.scope,
           corpus,
+          operation: gestureOperation(analysis?.gesture),
         },
         {
           onJudge: (vidéos) => progress({ étape: 'jugement', vidéos }),

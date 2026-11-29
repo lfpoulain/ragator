@@ -1,20 +1,13 @@
 import { tokenizeText } from '../norm/normalize.js';
 import type { RequiredTerm } from './analyze.js';
-import { sharedToolTargets, toolFunctionForms } from './tool-functions.js';
 
-// Un matériau précis peut attester sa famille. L'inverse ne permet pas d'identifier le matériau.
-// « Fer » seul désigne aussi un outil, notamment le fer à souder des pièces en plastique.
-const METAL_FORMS = [
-  'metal', 'metaux', 'metallique', 'metalliques', 'acier', 'aciers', 'inox', 'aluminium', 'alu',
-  'cuivre', 'laiton', 'etain', 'zinc', 'titane', 'en fer', 'de fer', 'en fonte', 'en bronze',
-];
-
-/** La première forme reste le mot de la question, utilisé pour résoudre les coordinations. */
-export function actionTargetForms(form: string): string[] {
-  if (form === 'metal' || form === 'metaux') {
-    return [form, ...METAL_FORMS.filter((word) => word !== form)];
-  }
-  return [form, form.endsWith('s') ? form.slice(0, -1) : form + 's'];
+/**
+ * Formes qui attestent une cible du geste : le mot de la question (la première forme, utilisée pour résoudre
+ * les coordinations), son singulier ou son pluriel, puis les équivalents donnés par l'analyse — les membres
+ * d'une catégorie (« agrume » → citron), ou le vocabulaire du geste pour un outil nommé d'après lui.
+ */
+export function actionTargetForms(form: string, equivalents: string[] = []): string[] {
+  return [...new Set([form, form.endsWith('s') ? form.slice(0, -1) : form + 's', ...equivalents.filter(Boolean)])];
 }
 
 /**
@@ -58,17 +51,6 @@ export function requiredGroups(question: string, required: RequiredTerm[]): Requ
 /** Réunit les deux options nominales de « du X ou de la Y Z ». Les contraintes extérieures
  * (par exemple « avec un outil T ») restent obligatoires pour chacune des options. */
 export function coordinatedTargets(question: string, groups: RequiredTerm[][]): RequiredTerm[][] {
-  const pair = sharedToolTargets(question);
-  if (pair) {
-    const local = new Set([...pair.tools, pair.technology]);
-    const outside = groups.map(group => group.filter(term => !term.forms[0]!.split(' ').every(word => local.has(word))))
-      .filter(group => group.length > 0);
-    return [
-      pair.tools.map(term => ({ term, forms: toolFunctionForms(term) })),
-      [{ term: pair.technology, forms: actionTargetForms(pair.technology) }],
-      ...outside,
-    ];
-  }
   if (groups.length < 2) return groups;
   const parts = question.split(/(?<!\p{L})ou(?!\p{L})/iu);
   if (parts.length !== 2) return groups;
@@ -104,7 +86,11 @@ export function coordinatedTargets(question: string, groups: RequiredTerm[][]): 
 /** Groupes sans aucune forme attestée dans le texte normalisé des lignes de preuve. */
 export function missingRequiredGroups(groups: RequiredTerm[][], norm: string): RequiredTerm[][] {
   const padded = ` ${norm} `;
-  return groups.filter((group) => !group.some((term) => term.forms.some((form) => padded.includes(` ${form} `))));
+  return groups.filter((group) => !group.some((term) => {
+    // Les tournures exclues sont retirées avant de chercher les formes de ce terme.
+    const text = term.except?.length ? term.except.reduce((t, phrase) => t.split(` ${phrase} `).join(' | '), padded) : padded;
+    return term.forms.some((form) => text.includes(` ${form} `));
+  }));
 }
 
 // Une alternative envisagée et une substitution identifient souvent le matériau sans prouver son usage.
