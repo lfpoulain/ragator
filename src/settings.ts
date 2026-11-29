@@ -1,6 +1,6 @@
 import { lookup } from 'node:dns/promises';
 import type { Pool } from 'pg';
-import { DEFAULT_LLM_MODEL, getConfig, getStoredSettings, LOCAL_DEFAULTS, MODES, OPENROUTER_BASE_URL, setStoredSettings, type Mode, type StoredSettings } from './config.js';
+import { DEFAULT_ANTHROPIC_LLM_MODEL, DEFAULT_JUDGE_MODEL, DEFAULT_LLM_MODEL, DEFAULT_OPENAI_MODEL, EMBEDDING_PROVIDERS, getConfig, getStoredSettings, JUDGE_PROVIDERS, LLM_PROVIDERS, LOCAL_DEFAULTS, MODES, OPENAI_BASE_URL, OPENROUTER_BASE_URL, setStoredSettings, type Mode, type StoredSettings } from './config.js';
 import { setMeta } from './db/meta.js';
 import { withTransaction, type Db } from './db/pool.js';
 
@@ -11,8 +11,12 @@ import { withTransaction, type Db } from './db/pool.js';
  * d'environnement, et la ligne de commande lit les mêmes.
  */
 const META_KEY = 'settings';
-const TEXT_KEYS = ['openrouterKey', 'llmModel', 'password', 'localLlmUrl', 'localEmbeddingUrl', 'localJudgeUrl', 'hfToken'] as const;
-export type SettingKey = (typeof TEXT_KEYS)[number] | 'mode';
+const TEXT_KEYS = ['openrouterKey', 'llmModel', 'password', 'localLlmUrl', 'localEmbeddingUrl', 'localJudgeUrl', 'hfToken',
+  'openaiKey', 'anthropicKey', 'openaiModel', 'anthropicModel', 'judgeModel'] as const;
+/** Fournisseur de chaque rôle : valeurs fermées, comme le mode. */
+export const PROVIDER_KEYS = { llmProvider: LLM_PROVIDERS, judgeProvider: JUDGE_PROVIDERS, embeddingProvider: EMBEDDING_PROVIDERS } as const;
+export type ProviderKey = keyof typeof PROVIDER_KEYS;
+export type SettingKey = (typeof TEXT_KEYS)[number] | ProviderKey | 'mode';
 
 function clean(raw: unknown): StoredSettings {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Réglages enregistrés illisibles.');
@@ -27,6 +31,12 @@ function clean(raw: unknown): StoredSettings {
   if (value.mode !== undefined) {
     if (!MODES.includes(value.mode as Mode)) throw new Error('Mode enregistré invalide.');
     out.mode = value.mode as Mode;
+  }
+  for (const [key, allowed] of Object.entries(PROVIDER_KEYS) as Array<[ProviderKey, readonly string[]]>) {
+    const v = value[key];
+    if (v === undefined) continue;
+    if (typeof v !== 'string' || !allowed.includes(v)) throw new Error(`Réglage enregistré invalide : ${key}.`);
+    (out as Record<string, string>)[key] = v;
   }
   return out;
 }
@@ -86,6 +96,18 @@ export function publicSettings(env: NodeJS.ProcessEnv = process.env) {
       hfToken: secret(stored.hfToken, undefined),
     },
     password: { set: config.web.password !== null, source: stored.password ? 'interface' : config.web.password ? 'environnement' : null },
+    // Fournisseur de chaque rôle : celui qui sert vraiment, et s'il vient d'un réglage propre au rôle.
+    providers: {
+      llm: config.providers.llm, judge: config.providers.judge, embedding: config.providers.embedding,
+      chosen: { llm: stored.llmProvider ?? null, judge: stored.judgeProvider ?? null, embedding: stored.embeddingProvider ?? null },
+      ready: { llm: config.llm !== null, judge: config.judge !== null, embedding: config.embedding !== null },
+    },
+    openaiKey: secret(stored.openaiKey, env.OPENAI_API_KEY),
+    anthropicKey: secret(stored.anthropicKey, env.ANTHROPIC_API_KEY),
+    openaiModel: stored.openaiModel || env.OPENAI_LLM_MODEL?.trim() || DEFAULT_OPENAI_MODEL,
+    anthropicModel: stored.anthropicModel || env.ANTHROPIC_LLM_MODEL?.trim() || DEFAULT_ANTHROPIC_LLM_MODEL,
+    judgeModel: stored.judgeModel || env.OPENROUTER_JUDGE_MODEL?.trim() || DEFAULT_JUDGE_MODEL,
+    defaults: { openaiModel: DEFAULT_OPENAI_MODEL, anthropicModel: DEFAULT_ANTHROPIC_LLM_MODEL, judgeModel: DEFAULT_JUDGE_MODEL },
   };
 }
 
@@ -104,6 +126,18 @@ export async function checkOpenRouterKey(key: string): Promise<string | null> {
     return null;
   } catch (err) {
     return `OpenRouter injoignable : ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+/** Vérifie une clé auprès d'OpenAI (`GET /models`) avant de l'enregistrer : `null` si elle est acceptée. */
+export async function checkOpenAiKey(key: string): Promise<string | null> {
+  try {
+    const response = await fetch(`${OPENAI_BASE_URL}/models`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) });
+    if (response.status === 401 || response.status === 403) return 'clé refusée par OpenAI';
+    if (!response.ok) return `OpenAI injoignable (HTTP ${response.status})`;
+    return null;
+  } catch (err) {
+    return `OpenAI injoignable : ${err instanceof Error ? err.message : String(err)}`;
   }
 }
 

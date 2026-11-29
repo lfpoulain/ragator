@@ -251,6 +251,16 @@ Les invités utilisent la même interface que vous, sans les onglets Administrat
 
 Pour voir la progression d’une réponse au fil de l’eau derrière Caddy, ajoutez `flush_interval -1` au `reverse_proxy` de Ragator ; sans cela la réponse arrive d’un bloc.
 
+**Fournisseur par rôle.** Les deux modes règlent les trois modèles d’un coup. **Réglages → Fournisseur par rôle** permet de confier chaque rôle à un autre fournisseur :
+
+| Rôle | Fournisseurs | Par défaut chez ce fournisseur |
+|---|---|---|
+| Réponses | OpenRouter, OpenAI, Anthropic, local | `openai/gpt-6-luna`, `gpt-6-luna`, `claude-opus-5-5`, Qwen 3.5 9B |
+| Juge | OpenRouter (modèle de décision au choix), OpenAI (API Decisions), local | `typesafe/jev-1.13`, `gpt-6-luna`, Aplomb 1 |
+| Vecteurs | OpenRouter, local | pplx-embed-v1-4b des deux côtés |
+
+Les vecteurs gardent le même encodeur : changer le fournisseur des réponses ou du juge ne demande aucune réindexation. Avec Claude, la réflexion ne se coupe pas : Ragator demande l’effort le plus bas, et un refus de sécurité est repris par le modèle de repli d’Anthropic quand le modèle choisi le permet. Les seuils du juge sont mesurés pour JEV (0,3) et Aplomb (0,4) ; celui d’OpenAI (0,4) et celui d’un autre modèle de décision ne le sont pas encore : `JUDGE_THRESHOLD` les règle.
+
 | Onglet | Rôle |
 |---|---|
 | **Rechercher** | questions, réponses approfondies, directes, courtes ou faites d'extraits ; filtre par chaîne ; vidéos proches de chaque vidéo citée |

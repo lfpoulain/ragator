@@ -213,7 +213,9 @@ a.cite:hover { background: var(--accent); color: #fff; }
 .servers li .hint { font-size: 12.5px; }
 .settings details { margin-top: 12px; }
 .settings details summary { cursor: pointer; color: var(--muted); font-size: 13.5px; }
-.settings details .row label { min-width: 90px; font-size: 13px; color: var(--muted); }
+.settings details .row label, .roles .row label { min-width: 90px; font-size: 13px; color: var(--muted); }
+.roles select { border: 1px solid var(--line); background: var(--panel-2); border-radius: 10px; padding: 6px 10px; min-width: 200px; }
+.settings .roles h2 { margin-top: 20px; }
 .notice { background: var(--warn-soft); color: var(--warn); border-radius: var(--radius); padding: 10px 14px; margin: 10px 0 0; font-size: 13.5px; }
 .notice a { color: inherit; font-weight: 600; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
@@ -389,6 +391,57 @@ a.cite:hover { background: var(--accent); color: #fff; }
         <label class="mode" id="mode-or-card"><input type="radio" name="provider" value="openrouter"><strong>OpenRouter</strong>
           <span class="hint">Les modèles par l’API d’OpenRouter (gpt-6-luna, JEV, pplx-embed), avec une clé payante. Aucune carte graphique, réponses plus rapides.</span></label>
       </div>
+    </div>
+    <div class="card roles" id="roles-card">
+      <h2 style="margin-top:0">Fournisseur par rôle</h2>
+      <p class="hint">Chaque rôle suit le mode ci-dessus, sauf choix contraire ici. Les réponses peuvent passer par l’API d’OpenAI ou d’Anthropic ; le juge par OpenAI, OpenRouter ou votre machine. Les vecteurs restent ceux de pplx-embed, par OpenRouter ou sur votre machine : le même index sert à toutes les combinaisons.</p>
+      <div class="row"><label for="p-llm">Réponses</label><select id="p-llm">
+        <option value="">Comme le mode</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic (Claude)</option><option value="local">Local</option>
+      </select><span class="badge idle" id="p-llm-state"></span></div>
+      <div class="row"><label for="p-judge">Juge</label><select id="p-judge">
+        <option value="">Comme le mode</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI (API Decisions)</option><option value="local">Local</option>
+      </select><span class="badge idle" id="p-judge-state"></span></div>
+      <div class="row"><label for="p-embedding">Vecteurs</label><select id="p-embedding">
+        <option value="">Comme le mode</option><option value="openrouter">OpenRouter</option><option value="local">Local</option>
+      </select><span class="badge idle" id="p-embedding-state"></span></div>
+
+      <h2>Clé OpenAI</h2>
+      <p class="hint">Pour les réponses et pour le juge par l’API d’OpenAI. Vérifiée puis enregistrée dans la base, jamais renvoyée à la page. Créez-en une sur <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a>.</p>
+      <div class="state hint" id="openai-state"></div>
+      <form class="row" id="openai-form">
+        <label for="openai-key" class="sr">Clé OpenAI</label>
+        <input type="password" id="openai-key" placeholder="sk-…" autocomplete="off" spellcheck="false">
+        <button class="btn primary">Enregistrer</button>
+        <button type="button" class="btn ghost" id="openai-clear" hidden>Retirer</button>
+      </form>
+      <form class="row" id="openai-model-form">
+        <label for="openai-model">Modèle</label>
+        <input type="text" id="openai-model" autocomplete="off" spellcheck="false">
+        <button class="btn">Enregistrer</button>
+      </form>
+
+      <h2>Clé Anthropic</h2>
+      <p class="hint">Pour les réponses par Claude. Anthropic ne fournit ni juge ni vecteurs : choisissez-les ci-dessus. Créez une clé sur <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>.</p>
+      <div class="state hint" id="anthropic-state"></div>
+      <form class="row" id="anthropic-form">
+        <label for="anthropic-key" class="sr">Clé Anthropic</label>
+        <input type="password" id="anthropic-key" placeholder="sk-ant-…" autocomplete="off" spellcheck="false">
+        <button class="btn primary">Enregistrer</button>
+        <button type="button" class="btn ghost" id="anthropic-clear" hidden>Retirer</button>
+      </form>
+      <form class="row" id="anthropic-model-form">
+        <label for="anthropic-model">Modèle</label>
+        <input type="text" id="anthropic-model" autocomplete="off" spellcheck="false">
+        <button class="btn">Enregistrer</button>
+      </form>
+
+      <h2>Modèle de décision par OpenRouter</h2>
+      <p class="hint">Le juge quand il passe par OpenRouter. Le seuil est réglé pour JEV : un autre modèle peut demander le sien (<code>JUDGE_THRESHOLD</code>). Laissez vide pour le modèle par défaut.</p>
+      <form class="row" id="judge-model-form">
+        <label for="judge-model">Modèle</label>
+        <input type="text" id="judge-model" autocomplete="off" spellcheck="false">
+        <button class="btn">Enregistrer</button>
+      </form>
     </div>
     <div class="card" id="local-card" hidden>
       <h2>Serveurs locaux</h2>
@@ -1150,6 +1203,23 @@ function showSettings(st) {
   $('hf-state').textContent = st.local.hfToken.set ? 'Jeton enregistré (' + st.local.hfToken.hint + ').' : 'Aucun jeton.';
   const urls = [['url-llm', 'llmUrl', 'llm'], ['url-embed', 'embeddingUrl', 'embedding'], ['url-judge', 'judgeUrl', 'judge']];
   for (const [id, key, def] of urls) { $(id).placeholder = st.local.defaults[def]; $(id).value = st.local[key] === st.local.defaults[def] ? '' : st.local[key]; }
+  // Fournisseur de chaque rôle : le choix enregistré, et celui qui sert vraiment.
+  const PROVIDER_NAMES = { openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', local: 'Local' };
+  for (const role of ['llm', 'judge', 'embedding']) {
+    $('p-' + role).value = st.providers.chosen[role] || '';
+    const badge = $('p-' + role + '-state'), used = st.providers[role];
+    badge.textContent = !used ? 'aucun' : st.providers.ready[role] ? PROVIDER_NAMES[used] : PROVIDER_NAMES[used] + ' : clé absente';
+    badge.className = 'badge ' + (!used ? 'idle' : st.providers.ready[role] ? 'ok' : 'warn');
+  }
+  for (const [name, label] of [['openai', 'OpenAI'], ['anthropic', 'Anthropic']]) {
+    const key = st[name + 'Key'];
+    $(name + '-state').textContent = key.set ? 'Clé enregistrée (' + key.hint + ')' + (key.source === 'environnement' ? ', lue dans la configuration du serveur.' : '.') : 'Aucune clé ' + label + '.';
+    $(name + '-clear').hidden = !(key.set && key.source === 'interface');
+    $(name + '-model').placeholder = st.defaults[name + 'Model'];
+    $(name + '-model').value = st[name + 'Model'] === st.defaults[name + 'Model'] ? '' : st[name + 'Model'];
+  }
+  $('judge-model').placeholder = st.defaults.judgeModel;
+  $('judge-model').value = st.judgeModel === st.defaults.judgeModel ? '' : st.judgeModel;
   $('pw-state').textContent = st.password.set ? 'Mot de passe défini.' : 'Aucun mot de passe.';
   $('pw-clear').hidden = !(st.password.set && st.password.source === 'interface');
   const missing = st.mode === null ? 'Aucun mode choisi (local ou OpenRouter) : seule la recherche par mots fonctionne.'
@@ -1210,6 +1280,15 @@ for (const input of document.querySelectorAll('input[name=provider]')) {
     ? 'Mode local enregistré. L’état des serveurs s’affiche ci-dessous.'
     : 'Mode OpenRouter enregistré.' + (settingsState && settingsState.openrouterKey.set ? '' : ' Collez une clé ci-dessous.'));
 }
+for (const [role, key] of [['llm', 'llmProvider'], ['judge', 'judgeProvider'], ['embedding', 'embeddingProvider']]) {
+  $('p-' + role).onchange = () => saveSetting({ [key]: $('p-' + role).value }, 'Fournisseur enregistré.');
+}
+for (const name of ['openai', 'anthropic']) {
+  $(name + '-form').onsubmit = (e) => { e.preventDefault(); const v = $(name + '-key').value.trim(); if (!v) return; $(name + '-key').value = ''; saveSetting({ [name + 'Key']: v }, 'Clé enregistrée.'); };
+  $(name + '-clear').onclick = () => saveSetting({ [name + 'Key']: '' }, 'Clé retirée.');
+  $(name + '-model-form').onsubmit = (e) => { e.preventDefault(); saveSetting({ [name + 'Model']: $(name + '-model').value.trim() }, 'Modèle enregistré.'); };
+}
+$('judge-model-form').onsubmit = (e) => { e.preventDefault(); saveSetting({ judgeModel: $('judge-model').value.trim() }, 'Modèle de décision enregistré.'); };
 $('servers-refresh').onclick = loadServers;
 $('hf-form').onsubmit = (e) => { e.preventDefault(); const v = $('hf').value.trim(); if (!v) return; $('hf').value = ''; saveSetting({ hfToken: v }, 'Jeton enregistré et transmis au juge : Aplomb se télécharge.'); };
 $('urls-form').onsubmit = (e) => { e.preventDefault(); saveSetting({ localLlmUrl: $('url-llm').value.trim(), localEmbeddingUrl: $('url-embed').value.trim(), localJudgeUrl: $('url-judge').value.trim() }, 'Adresses enregistrées.'); };

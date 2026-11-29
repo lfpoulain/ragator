@@ -11,7 +11,8 @@ import { channelStats, stats } from '../core/stats.js';
 import { listCollections, resolveCollection } from '../core/collections.js';
 import { nearbyVideos } from '../core/nearby-videos.js';
 import { getConfig, loadConfig, MODES, PROJECT_ROOT, type Mode } from '../config.js';
-import { checkOpenRouterKey, localStatus, publicSettings, readStoredSettings, saveSettings, type SettingKey } from '../settings.js';
+import { checkOpenAiKey, checkOpenRouterKey, localStatus, PROVIDER_KEYS, publicSettings, readStoredSettings, saveSettings, type ProviderKey, type SettingKey } from '../settings.js';
+import { checkAnthropicKey } from '../providers/anthropic.js';
 import { createAdmin } from './admin.js';
 import { gatewayConfig, groupPrefix, guestIdentity, isGatewayRequest, peerAddress } from './gateway.js';
 import { createAuthThrottle, createGuestLimiter } from './limits.js';
@@ -330,7 +331,7 @@ export function createWebServer(
           if (session) {
             return send(res, 200, { authenticated: true, label: identity.label, remaining: guests.remaining(identity.user),
               // Miniatures YouTube seulement quand les modèles passent déjà par Internet (comme l'interface principale).
-              thumbnails: getConfig().mode === 'openrouter',
+              thumbnails: Object.values(getConfig().providers).some((p) => p !== null && p !== 'local'),
               collections: collections.map(({ key, name, videos }) => ({ key, name, videos })) });
           }
           if (req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') return send(res, 415, { error: 'JSON attendu' });
@@ -394,7 +395,7 @@ export function createWebServer(
         const thumbnail = req.method === 'GET' && /^\/api\/videos\/([A-Za-z0-9_-]{11})\/miniature$/.exec(url.pathname);
         if (thumbnail) {
           const current = loadConfig(process.env, await readStoredSettings(pool));
-          if (current.mode === 'openrouter') {
+          if (Object.values(current.providers).some((p) => p !== null && p !== 'local')) {
             return send(res, 302, '', 'text/plain', { Location: `https://i.ytimg.com/vi/${thumbnail[1]}/mqdefault.jpg`, 'Referrer-Policy': 'no-referrer' });
           }
           return send(res, 200, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 36"><path fill="#898781" d="M28 11v14l11-7z"/></svg>', 'image/svg+xml');
@@ -495,7 +496,8 @@ export function createWebServer(
           const body = (await readJson(req)) as Record<string, unknown>;
           const text = (key: string) => (typeof body[key] === 'string' ? (body[key] as string).slice(0, 500) : undefined);
           const patch: Partial<Record<SettingKey, string>> = {};
-          for (const key of ['mode', 'openrouterKey', 'llmModel', 'password', 'localLlmUrl', 'localEmbeddingUrl', 'localJudgeUrl', 'hfToken'] as const) {
+          for (const key of ['mode', 'openrouterKey', 'llmModel', 'password', 'localLlmUrl', 'localEmbeddingUrl', 'localJudgeUrl', 'hfToken',
+            'openaiKey', 'anthropicKey', 'openaiModel', 'anthropicModel', 'judgeModel', 'llmProvider', 'judgeProvider', 'embeddingProvider'] as const) {
             const value = text(key);
             if (value !== undefined) patch[key] = value;
           }
@@ -507,6 +509,22 @@ export function createWebServer(
             const refused = await checkOpenRouterKey(patch.openrouterKey.trim());
             if (refused) return send(res, 400, { error: refused });
           }
+          // Une valeur vide rend le rôle au fournisseur du mode.
+          for (const [key, allowed] of Object.entries(PROVIDER_KEYS) as Array<[ProviderKey, readonly string[]]>) {
+            if (patch[key]?.trim() && !allowed.includes(patch[key]!.trim())) return send(res, 400, { error: `fournisseur attendu : ${allowed.join(', ')}` });
+          }
+          if (patch.openaiKey?.trim()) {
+            const refused = await checkOpenAiKey(patch.openaiKey.trim());
+            if (refused) return send(res, 400, { error: refused });
+          }
+          if (patch.anthropicKey?.trim()) {
+            const refused = await checkAnthropicKey(patch.anthropicKey.trim());
+            if (refused) return send(res, 400, { error: refused });
+          }
+          for (const key of ['openaiModel', 'anthropicModel'] as const) {
+            if (patch[key]?.trim() && !/^[\w.:-]+$/.test(patch[key]!.trim())) return send(res, 400, { error: 'nom de modèle attendu, sans préfixe de fournisseur' });
+          }
+          if (patch.judgeModel?.trim() && !/^[\w.~-]+\/[\w.:-]+$/.test(patch.judgeModel.trim())) return send(res, 400, { error: 'modèle de décision attendu sous la forme fournisseur/modèle' });
           if (patch.llmModel?.trim() && !/^[\w.-]+\/[\w.:-]+$/.test(patch.llmModel.trim())) return send(res, 400, { error: 'modèle attendu sous la forme fournisseur/modèle' });
           for (const key of ['localLlmUrl', 'localEmbeddingUrl', 'localJudgeUrl'] as const) {
             if (patch[key]?.trim() && !/^https?:\/\/[^\s/]+(\/\S*)?$/.test(patch[key]!.trim())) return send(res, 400, { error: 'adresse attendue sous la forme http://machine:port' });
@@ -517,7 +535,7 @@ export function createWebServer(
           const after = getConfig();
           // Modèles désormais disponibles (première clé, mode choisi ou changé) : le corpus déjà déposé est
           // enrichi et encodé sans attendre.
-          if (after.llm && (before.mode !== after.mode || before.llm?.apiKey !== after.llm.apiKey ||
+          if (after.llm && (before.mode !== after.mode || before.providers.llm !== after.providers.llm || before.llm?.apiKey !== after.llm.apiKey ||
               before.llm?.enrichModel !== after.llm.enrichModel || before.llm?.baseUrl !== after.llm.baseUrl ||
               before.embedding?.baseUrl !== after.embedding?.baseUrl)) admin.requestUpdate();
           // Nouveau jeton : transmis tout de suite au juge local (téléchargement d'Aplomb).

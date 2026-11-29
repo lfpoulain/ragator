@@ -1,6 +1,7 @@
-import { getConfig, OPENROUTER_BASE_URL } from '../config.js';
+import { getConfig, OPENROUTER_BASE_URL, type LlmSettings } from '../config.js';
 import { openAiUrl } from './embedding.js';
 import { accountRefusal, fetchRetrying } from './retry.js';
+import { createAnthropicClient } from './anthropic.js';
 import { configuredFetch, type ModelFetch } from './configured-fetch.js';
 import type { Pool } from 'pg';
 
@@ -149,6 +150,13 @@ export function createLlmClient(
 }
 
 type CachedLlm = { key: string; pool: Pool | undefined; client: LlmClient };
+
+/** Client du fournisseur réglé : SDK d'Anthropic, ou API au format d'OpenAI (OpenRouter, OpenAI, llama-server). */
+function clientFor(llm: LlmSettings, model: string, request: ModelFetch): LlmClient {
+  return llm.api === 'anthropic'
+    ? createAnthropicClient(model, llm.apiKey, { timeoutMs: llm.timeoutMs, request })
+    : createLlmClient(model, llm.apiKey, llm.baseUrl, { timeoutMs: llm.timeoutMs, request });
+}
 let shared: CachedLlm | null = null;
 
 /**
@@ -164,7 +172,7 @@ export function llmFromConfig(pool?: Pool): LlmClient | null {
   const key = JSON.stringify([config.mode, llm]);
   if (shared?.key !== key || shared.pool !== pool) {
     const request = configuredFetch('llm', config, pool);
-    shared = { key, pool, client: createLlmClient(llm.model, llm.apiKey, llm.baseUrl, { timeoutMs: llm.timeoutMs, request }) };
+    shared = { key, pool, client: clientFor(llm, llm.model, request) };
   }
   return shared.client;
 }
@@ -183,7 +191,7 @@ export function enrichLlmFromConfig(pool?: Pool): LlmClient | null {
   const key = JSON.stringify([config.mode, llm]);
   if (sharedEnrich?.key !== key || sharedEnrich.pool !== pool) {
     const request = configuredFetch('llm', config, pool);
-    sharedEnrich = { key, pool, client: createLlmClient(llm.enrichModel, llm.apiKey, llm.baseUrl, { timeoutMs: llm.timeoutMs, request }) };
+    sharedEnrich = { key, pool, client: clientFor(llm, llm.enrichModel, request) };
   }
   return sharedEnrich.client;
 }

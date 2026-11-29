@@ -39,6 +39,14 @@ export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
  */
 export const EMBEDDING_MODEL = 'perplexity/pplx-embed-v1-4b';
 
+/** API officielle d'OpenAI : réponses (même format que celle d'OpenRouter) et juge (API Decisions). */
+export const OPENAI_BASE_URL = 'https://api.openai.com/v1';
+export const DEFAULT_OPENAI_MODEL = 'gpt-6-luna';
+/** Modèle des réponses par défaut avec l'API d'Anthropic. */
+export const DEFAULT_ANTHROPIC_LLM_MODEL = 'claude-opus-5-5';
+/** Juge par défaut d'OpenRouter ; un autre modèle de décision se choisit dans Réglages. */
+export const DEFAULT_JUDGE_MODEL = 'typesafe/jev-1.13';
+
 /** Un modèle derrière l'API d'OpenRouter (compatible OpenAI). */
 export interface Endpoint {
   baseUrl: string;
@@ -48,6 +56,8 @@ export interface Endpoint {
 }
 
 export interface LlmSettings extends Endpoint {
+  /** `openai` : API au format d'OpenAI (OpenRouter, OpenAI, llama-server) ; `anthropic` : SDK d'Anthropic. */
+  api: 'openai' | 'anthropic';
   /** Requêtes envoyées à la fois (lots de rédaction des questions générales). */
   parallel: number;
   /** Contexte disponible pour UNE requête, en tokens : les budgets de passages en découlent. */
@@ -78,8 +88,11 @@ export interface EmbeddingSettings extends Endpoint {
 }
 
 export interface JudgeSettings {
-  /** `jev` : JEV par OpenRouter ; `local` : serveur `/v1/systemone` sur la machine (Aplomb 1). */
-  kind: 'jev' | 'local';
+  /**
+   * `jev` : API Decisions d'OpenRouter (JEV ou un autre modèle de décision) ; `local` : serveur
+   * `/v1/systemone` sur la machine (Aplomb 1) ; `openai` : API Decisions d'OpenAI.
+   */
+  kind: 'jev' | 'local' | 'openai';
   /** Nom affiché sous les réponses (« vidéos jugées par … »). */
   label: string;
   baseUrl: string;
@@ -106,7 +119,29 @@ export interface StoredSettings {
   localJudgeUrl?: string;
   /** Jeton Hugging Face transmis au juge local : Aplomb est sous licence, téléchargé au premier démarrage. */
   hfToken?: string;
+  /** Fournisseur de chaque rôle ; absent : celui du mode. */
+  llmProvider?: LlmProvider;
+  judgeProvider?: JudgeProvider;
+  embeddingProvider?: EmbeddingProvider;
+  openaiKey?: string;
+  anthropicKey?: string;
+  /** Modèle des réponses chez OpenAI et chez Anthropic ; modèle de décision chez OpenRouter. */
+  openaiModel?: string;
+  anthropicModel?: string;
+  judgeModel?: string;
 }
+
+/**
+ * Chaque rôle peut avoir son fournisseur, quel que soit le mode : les réponses par l'API d'OpenAI ou
+ * d'Anthropic, le juge par OpenAI, OpenRouter ou la machine. Les vecteurs restent ceux de pplx-embed,
+ * par OpenRouter ou sur la machine : le même index sert à toutes les combinaisons.
+ */
+export type LlmProvider = 'local' | 'openrouter' | 'openai' | 'anthropic';
+export type JudgeProvider = 'local' | 'openrouter' | 'openai';
+export type EmbeddingProvider = 'local' | 'openrouter';
+export const LLM_PROVIDERS: readonly LlmProvider[] = ['local', 'openrouter', 'openai', 'anthropic'];
+export const JUDGE_PROVIDERS: readonly JudgeProvider[] = ['local', 'openrouter', 'openai'];
+export const EMBEDDING_PROVIDERS: readonly EmbeddingProvider[] = ['local', 'openrouter'];
 
 /**
  * Deux modes, choisis dans l'onglet Réglages, un seul endroit qui les distingue :
@@ -137,6 +172,8 @@ export const LOCAL_LLM_MODEL = 'qwen3.5-9b';
 export interface Config {
   /** `null` : aucun mode choisi, aucun modèle. */
   mode: Mode | null;
+  /** Fournisseur retenu pour chaque rôle (celui du mode, sauf réglage propre au rôle). */
+  providers: { llm: LlmProvider | null; judge: JudgeProvider | null; embedding: EmbeddingProvider | null };
   databaseUrl: string;
   corpusDir: string;
   llm: LlmSettings | null;
@@ -170,6 +207,7 @@ function openRouterModels(env: NodeJS.ProcessEnv, stored: StoredSettings): Model
   const model = stored.llmModel?.trim() || env.OPENROUTER_LLM_MODEL?.trim() || DEFAULT_LLM_MODEL;
   return {
     llm: {
+      api: 'openai',
       baseUrl: OPENROUTER_BASE_URL,
       apiKey,
       model,
@@ -186,7 +224,40 @@ function openRouterModels(env: NodeJS.ProcessEnv, stored: StoredSettings): Model
     // API distante (~1 s par lot) : plusieurs gros lots à la fois.
     embedding: { baseUrl: OPENROUTER_BASE_URL, apiKey, model: EMBEDDING_MODEL, timeoutMs: 30_000, batchSize: 64, parallel: 4 },
     // 32 décisions à la fois : au-delà, aucun gain mesuré.
-    judge: { kind: 'jev', label: 'JEV', baseUrl: 'https://openrouter.ai/api', apiKey, model: 'typesafe/jev-1.13', parallel: 32, threshold: probabilityFromEnv('JUDGE_THRESHOLD', env.JUDGE_THRESHOLD, 0.3) },
+    judge: (() => {
+      const judgeModel = stored.judgeModel?.trim() || env.OPENROUTER_JUDGE_MODEL?.trim() || DEFAULT_JUDGE_MODEL;
+      // Le seuil de 0,3 est réglé sur JEV : un autre modèle de décision peut demander le sien (JUDGE_THRESHOLD).
+      return { kind: 'jev' as const, label: /\/jev\b/i.test(judgeModel) ? 'JEV' : judgeModel.replace(/^.*\//, ''), baseUrl: 'https://openrouter.ai/api', apiKey, model: judgeModel,
+        parallel: 32, threshold: probabilityFromEnv('JUDGE_THRESHOLD', env.JUDGE_THRESHOLD, 0.3) };
+    })(),
+  };
+}
+
+/** API d'OpenAI : réponses au même format que par OpenRouter, juge par l'API Decisions. Sans clé, aucun. */
+function openAiModels(env: NodeJS.ProcessEnv, stored: StoredSettings): Pick<Models, 'llm' | 'judge'> {
+  const apiKey = stored.openaiKey || env.OPENAI_API_KEY;
+  if (!apiKey) return { llm: null, judge: null };
+  const model = stored.openaiModel?.trim() || env.OPENAI_LLM_MODEL?.trim() || DEFAULT_OPENAI_MODEL;
+  return {
+    llm: { api: 'openai', baseUrl: OPENAI_BASE_URL, apiKey, model, enrichModel: model, timeoutMs: 90_000, parallel: 16, contextTokens: 32_768,
+      proof: false, enrichTokensPerBlock: 80, speculate: true },
+    // L'API Decisions ne sert que ce modèle. Seuil non mesuré sur le banc : 0,4 par prudence, réglable (JUDGE_THRESHOLD).
+    judge: { kind: 'openai', label: 'GPT-6 Luna', baseUrl: OPENAI_BASE_URL, apiKey, model: DEFAULT_OPENAI_MODEL, parallel: 16,
+      threshold: probabilityFromEnv('JUDGE_THRESHOLD', env.JUDGE_THRESHOLD, 0.4) },
+  };
+}
+
+/** API d'Anthropic : réponses seulement (ni juge ni vecteurs chez ce fournisseur). Sans clé, aucun. */
+function anthropicLlm(env: NodeJS.ProcessEnv, stored: StoredSettings): LlmSettings | null {
+  const apiKey = stored.anthropicKey || env.ANTHROPIC_API_KEY;
+  if (!apiKey) return null;
+  const model = stored.anthropicModel?.trim() || env.ANTHROPIC_LLM_MODEL?.trim() || DEFAULT_ANTHROPIC_LLM_MODEL;
+  return {
+    api: 'anthropic', baseUrl: 'https://api.anthropic.com', apiKey, model, enrichModel: model,
+    // La réflexion, même à faible effort, allonge chaque appel.
+    timeoutMs: 120_000, parallel: 8, contextTokens: 32_768, proof: false, enrichTokensPerBlock: 80,
+    // Une rédaction lancée avant l'analyse puis écartée serait payée pour rien.
+    speculate: false,
   };
 }
 
@@ -207,6 +278,7 @@ function localModels(env: NodeJS.ProcessEnv, stored: StoredSettings): Models {
   const model = env.LOCAL_LLM_MODEL || LOCAL_LLM_MODEL;
   return {
     llm: {
+      api: 'openai',
       baseUrl: stored.localLlmUrl || env.LOCAL_LLM_URL || LOCAL_DEFAULTS.llm,
       apiKey: 'local',
       model,
@@ -256,18 +328,41 @@ function modeOf(env: NodeJS.ProcessEnv, settings: StoredSettings): Mode | null {
   return settings.openrouterKey || env.OPENROUTER_API_KEY ? 'openrouter' : null;
 }
 
-const NO_MODELS: Models = { llm: null, embedding: null, judge: null };
+function providerOf<T extends string>(name: string, allowed: readonly T[], stored: T | undefined, fromEnv: string | undefined, mode: Mode | null): T | null {
+  if (stored) return stored;
+  const value = fromEnv?.trim();
+  if (value) {
+    if (!allowed.includes(value as T)) throw new Error(`${name} invalide : ${value} (${allowed.join(', ')})`);
+    return value as T;
+  }
+  return mode as T | null;
+}
 
 let stored: StoredSettings = {};
 let cached: Config | undefined;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, settings: StoredSettings = stored): Config {
   const mode = modeOf(env, settings);
+  const providers = {
+    llm: providerOf('RAGATOR_LLM_PROVIDER', LLM_PROVIDERS, settings.llmProvider, env.RAGATOR_LLM_PROVIDER, mode),
+    judge: providerOf('RAGATOR_JUDGE_PROVIDER', JUDGE_PROVIDERS, settings.judgeProvider, env.RAGATOR_JUDGE_PROVIDER, mode),
+    embedding: providerOf('RAGATOR_EMBEDDING_PROVIDER', EMBEDDING_PROVIDERS, settings.embeddingProvider, env.RAGATOR_EMBEDDING_PROVIDER, mode),
+  };
+  // Chaque fournisseur n'est lu que si un rôle le demande : un mode local n'exige aucune clé.
+  const wants = (provider: string) => Object.values(providers).includes(provider as never);
+  const local = wants('local') ? localModels(env, settings) : null;
+  const openRouter = wants('openrouter') ? openRouterModels(env, settings) : null;
+  const openAi = wants('openai') ? openAiModels(env, settings) : null;
   return {
     mode,
+    providers,
     databaseUrl: env.DATABASE_URL || 'postgres://ragator:ragator@127.0.0.1:15432/ragator',
     corpusDir: env.CORPUS_DIR || './corpus',
-    ...(mode === 'local' ? localModels(env, settings) : mode === 'openrouter' ? openRouterModels(env, settings) : NO_MODELS),
+    llm: providers.llm === 'anthropic' ? anthropicLlm(env, settings) : providers.llm === 'openai' ? openAi!.llm
+      : providers.llm === 'openrouter' ? openRouter!.llm : providers.llm === 'local' ? local!.llm : null,
+    judge: providers.judge === 'openai' ? openAi!.judge : providers.judge === 'openrouter' ? openRouter!.judge
+      : providers.judge === 'local' ? local!.judge : null,
+    embedding: providers.embedding === 'openrouter' ? openRouter!.embedding : providers.embedding === 'local' ? local!.embedding : null,
     // Mesure seulement : RAGATOR_SANS_VECTEURS=1 coupe les vecteurs (recherche par mots seuls).
     ...(env.RAGATOR_SANS_VECTEURS === '1' ? { embedding: null } : {}),
     web: {

@@ -97,6 +97,8 @@ interface DecisionEndpoint {
   parallel: number;
   retryDelaysMs: number[];
   request: ModelFetch;
+  /** Probabilité lue dans la réponse ; `undefined` : réponse sans probabilité. Défaut : format de JEV. */
+  read?: (body: unknown) => number | undefined;
 }
 
 /** Une décision oui/non (« noul ») par vidéo, sur une API au format de JEV. */
@@ -122,7 +124,7 @@ function decisionJudge(endpoint: DecisionEndpoint): RelevanceJudge {
         const body = (await response.json()) as { answers?: { decision?: { noul?: number } }; usage?: { cost?: number } };
         usage.calls += 1;
         usage.cost += body.usage?.cost ?? 0;
-        const p = body.answers?.decision?.noul;
+        const p = endpoint.read ? endpoint.read(body) : body.answers?.decision?.noul;
         if (typeof p !== 'number') throw new Error(`${endpoint.label} : réponse sans probabilité`);
         return p;
       }),
@@ -178,6 +180,44 @@ export function localJudge(options: JudgeOptions): RelevanceJudge {
   });
 }
 
+/** Critères en une consigne : l'API Decisions d'OpenAI ne prend qu'un texte par question. */
+const OPENAI_INSTRUCTIONS = [
+  JUDGE_QUESTION,
+  `Answer yes when: ${JUDGE_CRITERIA.true.what}`,
+  ...JUDGE_CRITERIA.true.examples.map((example) => `- yes: ${example}`),
+  `Answer no when: ${JUDGE_CRITERIA.false.what}`,
+  ...JUDGE_CRITERIA.false.examples.map((example) => `- no: ${example}`),
+].join('\n');
+/** Question refusée par le modèle : ni oui ni non. La vidéo reste, rangée « à vérifier ». */
+const UNANSWERED = 0.45;
+
+/**
+ * Juge par l'API Decisions d'OpenAI (`POST /v1/decisions`) : une question « predicate » par vidéo, dont la
+ * réponse est une probabilité. Mêmes question et critères que JEV, donnés en une seule consigne.
+ */
+export function openAiJudge(options: JudgeOptions & { apiKey: string; model: string }): RelevanceJudge {
+  const { model } = options;
+  return decisionJudge({
+    label: 'OpenAI Decisions',
+    model,
+    url: `${options.baseUrl.replace(/\/+$/, '')}/decisions`,
+    headers: { Authorization: `Bearer ${options.apiKey}` },
+    body: (question, video) => ({
+      model,
+      input: `question: ${question}\nvideo_title: ${video.title}\nexcerpts:\n${clip(video.text)}`,
+      questions: [{ type: 'predicate', name: 'decision', instructions: OPENAI_INSTRUCTIONS }],
+    }),
+    read: (body) => {
+      const answer = (body as { answers?: Array<{ type?: string; probability?: unknown }> }).answers?.[0];
+      if (answer?.type === 'refusal') return UNANSWERED;
+      return typeof answer?.probability === 'number' ? answer.probability : undefined;
+    },
+    parallel: options.parallel ?? 1,
+    retryDelaysMs: options.retryDelaysMs ?? RETRY_DELAYS_MS,
+    request: options.request ?? fetch,
+  });
+}
+
 let shared: { key: string; pool: Pool | undefined; judge: RelevanceJudge } | null = null;
 
 /** Juge configuré (`config.judge` : JEV ou juge local), ou `null` sans clé OpenRouter. Une instance par configuration : ses compteurs couvrent le processus. */
@@ -188,7 +228,7 @@ export function judgeFromConfig(pool?: Pool): RelevanceJudge | null {
   const key = JSON.stringify([config.mode, judge]);
   if (shared?.key !== key || shared.pool !== pool) {
     const options = { ...judge, request: configuredFetch('judge', config, pool) };
-    shared = { key, pool, judge: judge.kind === 'jev' ? jevJudge(options) : localJudge(options) };
+    shared = { key, pool, judge: judge.kind === 'jev' ? jevJudge(options) : judge.kind === 'openai' ? openAiJudge(options) : localJudge(options) };
   }
   return shared.judge;
 }
