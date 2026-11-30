@@ -64,6 +64,31 @@ import { dbAvailable, FIXTURES_DIR, getTestPool, resetDatabase, setupDatabase } 
     expect(result.answer).not.toContain('D’après les descriptions');
   });
 
+  it('question précise refusée : le rédacteur relit la description de la vidéo visée et la cite', async () => {
+    const prompts: string[] = [];
+    const llm: LlmClient = {
+      model: 'rédacteur simulé', available: async () => true,
+      chat: async (_system, user) => {
+        prompts.push(user);
+        // Les paroles et les plans ne disent pas qui a monté la vidéo ; la description, si.
+        const line = /^\[(s\d+)\] DESCRIPTION YOUTUBE[^\n]*Montage : Calypso Cordier/m.exec(user);
+        return line && !user.includes('PAROLE')
+          ? JSON.stringify({ refus: false, claims: [{ text: 'Le montage est de Calypso Cordier.', sourceIds: [line[1]] }] })
+          : JSON.stringify({ refus: true, claims: [] });
+      },
+    };
+    const precise: LlmClient = { ...analyzer, chat: async () => JSON.stringify({ route: 'chercher', generale: false, action: false }) };
+    const result = await repondre(pool, { question: 'Qui a monté la vidéo Gu8bnHQaG5s ?', mode: 'court' }, { llm, analyzer: precise, judge, embedder: null });
+    // La relecture vient en dernier et ne porte que sur la description.
+    expect(prompts.length).toBeGreaterThan(1);
+    expect(prompts.at(-1)).toContain('description écrite des vidéos');
+    expect(prompts.at(-1)).not.toContain('PAROLE');
+    expect(result.refused).toBe(false);
+    expect(result.sources).toHaveLength(1);
+    expect(result.sources[0]).toMatchObject({ kind: 'description', videoId: 'Gu8bnHQaG5s', startS: null });
+    expect(result.answer).toContain('Calypso Cordier');
+  });
+
   it('une question précise ne déclenche aucune liste', async () => {
     const { llm, seen } = chooser(/Montage/);
     const precise: LlmClient = { ...analyzer, chat: async () => JSON.stringify({ route: 'chercher', generale: false, action: false }) };

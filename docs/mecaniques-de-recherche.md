@@ -39,7 +39,6 @@ flowchart TD
   A -->|chercher, générale,<br/>première / dernière fois| C[Parcours chronologique]
   C -.->|aucune vidéo retenue| G
   A -->|plan| V[Plans visuels]
-  A -->|infos| I[Descriptions YouTube]
   A -->|clarifier| R[Demande de reformulation]
 ```
 
@@ -51,7 +50,7 @@ flowchart TD
 | [Décompte exact](#5-décompte-exact) | « Toutes les vidéos où on parle de NordVPN » | aucun | ~2 s |
 | [Première / dernière mention](#6-première--dernière-mention) | « La première mention du PLA » | aucun | ~2 s |
 | [Plans visuels](#7-plans-visuels) | « À quel moment voit-on un tournevis ? » | LLM | — |
-| [Descriptions YouTube](#8-descriptions-youtube) | « Le lien du firmware de la caméra » | LLM | — |
+| [Descriptions](#8-descriptions) | « Le lien du firmware de la caméra », « qui a monté la vidéo sur X ? » | LLM | — |
 | [Liste des descriptions](#8-bis-liste-tirée-des-descriptions) | « Quelles vidéos Alice Martin a-t-elle montées ? » | LLM | — |
 | [Reformulation](#9-reformulation) | « Montre-moi un truc cool » | aucun | immédiat |
 
@@ -315,13 +314,26 @@ plus ancien d'entre eux n'est pas forcément la première mention.
 2. **Rédaction citée**, comme au chemin 2, avec un avertissement : une description de plan est une
    annotation automatique, pas une vérification de l'image.
 
-## 8. Descriptions YouTube
+## 8. Descriptions
 
-**Quand** : un lien, un fichier, un firmware, une référence de pièce, le matériel
-(`src/core/video-info.ts`).
+Les descriptions ne sont plus un chemin à part : ce sont des sources de la réponse citée (chemin 2).
+Une demande de lien ou de fichier, que l'analyse nomme encore « infos », est traitée comme une
+question précise. Une ligne de description n'a pas d'instant : la réponse renvoie à la vidéo, sans
+horodatage inventé.
 
-Ragator cherche dans les titres et les descriptions YouTube, puis rédige une réponse citée. Ces
-sources n'ont pas d'instant : la réponse renvoie à la vidéo, sans horodatage inventé.
+Deux moyens les font entrer dans la réponse :
+
+1. **Lignes classées**, jointes aux passages dès la recherche (chemin 2). Sans rédacteur (mode
+   extractif), elles s'affichent avant les passages.
+2. **Lecture entière après un refus.** Les mots d'une question désignent parfois la vidéo plus que ce
+   qui est demandé sur elle (« qui a monté la vidéo sur X ? », « le lien du fichier de Y ») : aucun
+   classement ne retrouve alors la bonne ligne. Si le rédacteur refuse, il relit en un appel la
+   description entière des vidéos visées (projet nommé, vidéo citée), ou à défaut des 3 vidéos en tête
+   de la recherche, 4 000 caractères au plus par vidéo, sans les chapitres. Une réponse citée remplace
+   le refus ; sinon le refus reste.
+
+Mesuré sur 16 demandes de lien : 12 adresses citées (15 fois la bonne vidéo), contre 2 avec l'ancien
+chemin, qui rendait les lignes par date et non par pertinence.
 
 ## 8 bis. Liste tirée des descriptions
 

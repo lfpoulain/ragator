@@ -202,3 +202,26 @@ export async function chercherDescriptions(
     });
   });
 }
+
+/** Description entière de quelques vidéos, ligne à ligne et dans l'ordre, sans leurs chapitres (`maxChars` par vidéo). */
+export async function lireDescriptions(
+  pool: Pool, videoIds: string[], maxChars: number, corpusVersion?: string,
+): Promise<Array<{ sourceId: string; videoId: string; title: string; publishedAt: string | null; text: string; section: string | null; urls: string[] }> | null> {
+  return readSnapshot(pool, async (db, versions) => {
+    if (corpusVersion !== undefined && versions.corpusVersion !== corpusVersion) return null;
+    const { rows } = await db.query<{ video_id: string; title: string; published_at: string | null; description_blocks: DescriptionBlock[] }>(
+      `SELECT video_id, title, published_at::text AS published_at, description_blocks FROM videos
+       WHERE video_id = ANY($1::text[]) ORDER BY published_at NULLS FIRST, video_id`,
+      [videoIds],
+    );
+    return rows.flatMap((row) => {
+      let left = maxChars;
+      return (row.description_blocks ?? []).flatMap((block) => {
+        const text = block.text.trim();
+        if (block.chapter || !text || text.length > left) return [];
+        left -= text.length;
+        return [{ sourceId: block.id, videoId: row.video_id, title: row.title, publishedAt: row.published_at, text, section: block.section, urls: block.urls }];
+      });
+    });
+  });
+}

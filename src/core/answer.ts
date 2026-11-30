@@ -12,10 +12,9 @@ import { timestampedLink } from '../links.js';
 import { analyzeQuestion, type QuestionAnalysis } from './analyze.js';
 import { buildPassages, CorpusChangedError, evidenceBudgetChars } from './passages.js';
 import { chercherPlan } from './search-plans.js';
-import { chercherInfosVideo } from './video-info.js';
 import { expandQuery, type ExpansionResult } from './expansion.js';
 import { extractParsedCitations, renderClaims, validateClaims, type AnswerMode, type Claim } from './citations.js';
-import { chercherDescriptions } from './description-search.js';
+import { chercherDescriptions, lireDescriptions } from './description-search.js';
 import { listFromDescriptions, type DescriptionList } from './description-list.js';
 import { answerExhaustive } from './exhaustive.js';
 import { answerByVideo, retrievedClues } from './general.js';
@@ -331,6 +330,9 @@ const DESCRIPTION_MIN_COVERAGE = 0.5;
 const DESCRIPTION_MAX_CHARS = 400;
 /** Écart minimal (en écarts-types) entre une ligne et l'ensemble des lignes pour qu'elle compte comme proche par le sens. */
 const DESCRIPTION_MIN_DEVIATION = 8;
+/** Question précise refusée : la description des vidéos visées est lue en entier, jusqu'à ce nombre de vidéos (caractères par vidéo). */
+const DESCRIPTION_READ_VIDEOS = 3;
+const DESCRIPTION_READ_CHARS = 4_000;
 
 /**
  * Voie des descriptions pour une question précise : les lignes les mieux classées, une par texte distinct.
@@ -529,33 +531,6 @@ async function gatherPlans(
   };
 }
 
-async function gatherInfos(pool: Pool, question: string, routed: RoutedQuery): Promise<Gathered> {
-  const infosInput: Parameters<typeof chercherInfosVideo>[1] = { query: question, limit: 8 };
-  if (routed.collection) infosInput.collection = routed.collection;
-  if (routed.videoId) infosInput.videoId = routed.videoId;
-  if (routed.videoIds) infosInput.videoIds = routed.videoIds;
-  const page = await chercherInfosVideo(pool, infosInput);
-  const items: PromptItem[] = [];
-  const sources = new Map<string, AnswerSource>();
-  for (const info of page.data.results) {
-    const text = info.urls.length > 0 && !info.urls.every((u) => info.text.includes(u)) ? `${info.text} — liens : ${info.urls.join(', ')}` : info.text;
-    const base = { sourceId: info.sourceId, videoId: info.videoId, title: info.title, publishedAt: info.publishedAt, kind: info.kind };
-    items.push({ ...base, startS: null, endS: null, text, uncertainties: [] });
-    sources.set(info.sourceId, sourceOf(base, null, null, info.text, info.urls));
-  }
-  return {
-    items,
-    windows: [],
-    sources,
-    corpusVersion: page.corpusVersion,
-    indexVersion: page.indexVersion,
-    degradedReason: null,
-    note: 'Ces sources sont des titres et descriptions YouTube, pas des paroles : elles n’ont pas d’instant.',
-    expansion: null,
-    retrieval: 'mots',
-  };
-}
-
 /**
  * Réponse précise commencée sans attendre l'analyse de la question : recherche, passages, puis rédaction.
  * `raw` est l'appel de rédaction en cours, `null` s'il n'a pas lieu (aucune preuve, LLM indisponible).
@@ -698,6 +673,8 @@ async function answerRouted(pool: Pool, input: AnswerInput, options: AnswerOptio
     ? await namedProjectVideos(pool, projects, input.collection ?? null, analysis?.observed && !comparing ? question : undefined) : null;
   if (projectIds) routed.videoIds = projectIds;
   if (otherEpisodes) Object.assign(routed, { route: 'chercher', general: false, order: null, videoId: null, videoIds: otherEpisodes });
+  // Une demande de lien ou de fichier est une question précise : les descriptions sont dans la recherche.
+  if (routed.route === 'infos') Object.assign(routed, { route: 'chercher', general: false, order: null });
   const base = {
     question: input.question,
     resolvedQuestion: question,
@@ -800,9 +777,7 @@ async function answerRouted(pool: Pool, input: AnswerInput, options: AnswerOptio
     ? series
     : scan
     ? gatheredFromScan(scan)
-    : routed.route === 'infos'
-      ? await gatherInfos(pool, question, routed)
-      : routed.route === 'plan'
+    : routed.route === 'plan'
         ? await gatherPlans(pool, question, routed, settings, llm, options.embedder)
         : await gatherSearch(pool, question, routed, settings, llm, options.embedder,
             analysis?.observed && (projectIds || otherEpisodes) ? 'visuel' : undefined, analysis);
@@ -829,7 +804,10 @@ async function answerRouted(pool: Pool, input: AnswerInput, options: AnswerOptio
     ...fields,
   });
   const extractive = (reason: string | null, extra: Partial<AnswerResult> = {}): AnswerResult => {
-    const shown = groupSources(all).slice(0, 6);
+    // Sans rédacteur pour trier, une ligne de description retenue par la recherche passe devant : elle n'est
+    // jointe que si elle couvre la question, et se perdrait derrière les passages.
+    const written = all.filter((s) => s.kind === 'description').slice(0, 3);
+    const shown = groupSources([...written, ...all.filter((s) => !written.includes(s))]).slice(0, 6);
     return result({
       answer: extractiveAnswer(shown, gathered.note),
       refused: false,
@@ -953,6 +931,34 @@ async function answerRouted(pool: Pool, input: AnswerInput, options: AnswerOptio
       } catch (err) {
         issue = `relecture du passage indisponible : ${err instanceof Error ? err.message : String(err)}`;
       }
+    }
+  }
+  // Refus d'une question précise. Ses mots désignent parfois la vidéo plus que ce qui est demandé sur elle
+  // (« qui a monté la vidéo sur X ? », « le lien du fichier de Y ») : aucun classement ne retrouve alors la
+  // bonne ligne. Une description est courte : le rédacteur relit en entier celle des vidéos visées, ou à
+  // défaut des vidéos en tête de la recherche.
+  if (focused && !scan && validated.refused && validated.claims.length === 0) {
+    const aimed = routed.videoIds ?? (routed.videoId ? [routed.videoId] : [...new Set(gathered.windows.map((w) => w.videoId))].slice(0, DESCRIPTION_READ_VIDEOS));
+    try {
+      const lines = aimed.length > 0 && aimed.length <= DESCRIPTION_READ_VIDEOS
+        ? await lireDescriptions(pool, aimed, DESCRIPTION_READ_CHARS, gathered.corpusVersion) : null;
+      if (lines?.length) {
+        const sources = new Map<string, AnswerSource>();
+        const items: PromptItem[] = lines.map((line) => {
+          const base = { sourceId: line.sourceId, videoId: line.videoId, title: line.title, publishedAt: line.publishedAt, kind: 'description' as const };
+          sources.set(line.sourceId, sourceOf(base, null, null, line.text, line.urls));
+          return { ...base, startS: null, endS: null, text: `${line.section ? `[${line.section}] ` : ''}${line.text}`, uncertainties: [] };
+        });
+        const evidence = { windows: [], items, note: 'Ces lignes sont la description écrite des vidéos que la question vise. Elles disent ce que les paroles ne disent pas : qui a fait la vidéo, les liens, les fichiers, les références.' };
+        const described = aliasSources(evidence);
+        const reread = validateClaims(await writeFocused(llm, mode, question, false, evidence, described, corpus), sources, mode, described.sourceOf);
+        if (reread.claims.length > 0 && !reread.refused) {
+          validated = reread;
+          for (const claim of reread.claims) for (const id of claim.sourceIds) gathered.sources.set(id, sources.get(id)!);
+        }
+      }
+    } catch (err) {
+      issue = `lecture des descriptions indisponible : ${err instanceof Error ? err.message : String(err)}`;
     }
   }
   const timings = { searchMs, llmMs: reviewMs + Date.now() - llmStartedAt, totalMs: Date.now() - startedAt };

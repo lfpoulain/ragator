@@ -163,11 +163,13 @@ function failingLlm(): LlmClient {
     expect(llm.calls).toBe(0);
   });
 
-  it('route infos : sources de description sans instant', async () => {
+  it('demande de lien : question précise, la description est une source sans instant', async () => {
     const result = await ask({ question: 'quel est le lien du firmware de la glacière ?' }, null);
-    expect(result.route).toBe('infos');
-    expect(result.sources.length).toBeGreaterThan(0);
-    for (const source of result.sources) {
+    expect(result.route).toBe('chercher');
+    const written = result.sources.filter((source) => source.kind === 'description');
+    expect(written.length).toBeGreaterThan(0);
+    expect(result.sources[0]!.kind).toBe('description');
+    for (const source of written) {
       expect(source.startS).toBeNull();
       expect(source.link).not.toContain('&t=');
     }

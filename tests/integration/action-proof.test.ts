@@ -93,9 +93,9 @@ function quoted(user: string, proof: string, claim: string, refuse: boolean): st
     expect(result.claims[0]?.missing).toBeDefined();
   });
 
-  it('un refus sans indice ne déclenche aucune relecture', async () => {
+  it('un refus sans indice ne relit aucune scène : seule la description des vidéos en tête est lue, une fois', async () => {
     const { result, calls } = await ask(() => JSON.stringify({ refus: true, claims: [] }));
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
     expect(result.refused).toBe(true);
   });
 

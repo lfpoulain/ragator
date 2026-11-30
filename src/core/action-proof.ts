@@ -89,7 +89,8 @@ export function assessAction(
         incompleteClause = true;
       }
     }
-    const norm = cited.map((line) => normalizeText(line.excerpt)).join(' | ');
+    // Une ligne de description parle de sa vidéo : le titre porte le nom que la ligne ne répète pas.
+    const norm = cited.map((line) => normalizeText(line.kind === 'description' ? `${line.title} ${line.excerpt}` : line.excerpt)).join(' | ');
     const absentGroups = missingRequiredGroups(groups, norm);
     // Parmi des alternatives (« A ou B »), l'objet effectivement nommé dans la réponse doit être attesté.
     const statement = ` ${normalizeText(claim.text)} `;
