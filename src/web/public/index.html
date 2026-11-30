@@ -123,7 +123,7 @@ main { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 24px 20
 #search.started .hero { display: none; }
 #search.started .examples { display: none; }
 /* Fil commencé : la saisie reste en bas de l'écran, même sous une réponse courte. */
-#search.started { flex: 1; display: flex; flex-direction: column; }
+#search.started:not([hidden]) { flex: 1; display: flex; flex-direction: column; }
 #search.started #thread { flex: 1; }
 #search.started .dock { position: sticky; bottom: 0; padding: 14px 0 12px; background: linear-gradient(to bottom, transparent, var(--bg) 14px); }
 .dock { margin-top: 8px; }
@@ -236,10 +236,21 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
 .table tr.pick { cursor: pointer; }
 .table tr.pick:hover td { background: var(--panel-2); }
 .table tr.pick.on td { background: var(--accent-soft); }
-.settings { max-width: 640px; }
+.settings { width: 100%; max-width: 720px; margin: 0 auto; }
+.settings .card:first-of-type { margin-top: 0; }
 .settings .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-.settings input[type=password], .settings input[type=text] { flex: 1; min-width: 200px; border: 1px solid var(--line); background: var(--panel-2); border-radius: 10px; padding: 7px 12px; font: inherit; color: inherit; }
+.settings input[type=password], .settings input[type=text] { flex: 1 1 180px; min-width: 0; border: 1px solid var(--line-2); background: var(--panel-2); border-radius: 10px; padding: 7px 12px; font: inherit; color: inherit; }
+/* Champ nommé : le nom au-dessus, le champ et son bouton sur une rangée. */
+.settings form.row > label:not(.sr), .settings #urls-form .row > label { flex: 0 0 100%; font-size: 13px; font-weight: 600; margin-bottom: -4px; }
 .settings .state { margin-top: 8px; }
+.settings .card h3 { font-size: 15px; margin: 18px 0 4px; padding-top: 16px; border-top: 1px solid var(--line); }
+.settings .card h3 + p.hint { margin: 0 0 4px; }
+.settings .check { display: flex; align-items: baseline; gap: 8px; margin: 8px 0 4px; font-weight: 600; cursor: pointer; }
+.settings .check input { accent-color: var(--accent); flex: none; }
+/* Retour après chaque réglage : toujours à l'écran, où que l'on soit dans la page. */
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 10; width: max-content; max-width: min(92vw, 520px); margin: 0; padding: 10px 16px; border-radius: 12px; background: var(--text); color: var(--bg); font-size: 14px; box-shadow: var(--shadow); cursor: pointer; }
+.toast:empty { display: none; }
+.toast.err { background: var(--err); }
 .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
 @media (max-width: 560px) { .modes { grid-template-columns: 1fr; } }
 .mode { display: block; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; background: var(--panel-2); }
@@ -254,9 +265,9 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
 .servers li .hint { font-size: 12.5px; }
 .settings details { margin-top: 12px; }
 .settings details summary { cursor: pointer; color: var(--muted); font-size: 13.5px; }
-.settings details .row label, .roles .row label { min-width: 90px; font-size: 13px; color: var(--muted); }
-.roles select { border: 1px solid var(--line); background: var(--panel-2); border-radius: 10px; padding: 6px 10px; min-width: 200px; }
-.settings .roles h2 { margin-top: 20px; }
+.roles .row label { min-width: 90px; font-size: 13px; font-weight: 600; }
+.roles select { border: 1px solid var(--line-2); background: var(--panel-2); border-radius: 10px; padding: 6px 10px; min-width: 200px; }
+@media (max-width: 460px) { .roles select { flex: 1; min-width: 0; } }
 .notice { background: var(--warn-soft); color: var(--warn); border-radius: var(--radius); padding: 10px 14px; margin: 10px 0 0; font-size: 13.5px; }
 .notice a { color: inherit; font-weight: 600; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
@@ -294,8 +305,13 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
 .meter i { display: block; height: 100%; background: var(--ok); }
 .scroll { overflow-x: auto; }
 .empty { color: var(--muted); text-align: center; padding: 18px 0 8px; }
+.table .sub { display: none; color: var(--muted); font-size: 12px; }
 @media (max-width: 640px) {
-  .table .opt { display: none; }
+  .table .opt, .meter { display: none; }
+  .table .sub { display: block; }
+  .table .sub .badge { white-space: normal; }
+  .table img { width: 72px; }
+  .adminbar h2 { white-space: normal; }
   .hero { padding: 32px 0 18px; } .hero h1 { font-size: 26px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .card { padding: 16px; }
@@ -411,7 +427,7 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
       </div>
       <div class="scroll">
         <table class="table">
-          <thead><tr><th></th><th>Vidéo</th><th class="opt" id="th-chan" hidden>Chaîne</th><th class="opt">Date</th><th class="num opt">Durée</th><th class="num">Extraits</th><th>Enrichissement</th><th>Vecteurs</th></tr></thead>
+          <thead><tr><th></th><th>Vidéo</th><th class="opt" id="th-chan" hidden>Chaîne</th><th class="opt">Date</th><th class="num opt">Durée</th><th class="num opt">Extraits</th><th class="opt">Enrichissement</th><th class="opt">Vecteurs</th></tr></thead>
           <tbody id="videos"></tbody>
         </table>
       </div>
@@ -433,7 +449,7 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
       </div>
     </div>
     <div class="card roles" id="roles-card">
-      <h2 style="margin-top:0">Fournisseur par rôle</h2>
+      <h2>Fournisseur par rôle</h2>
       <p class="hint">Chaque rôle suit le mode ci-dessus, sauf choix contraire ici. Les réponses peuvent passer par l’API d’OpenAI ou d’Anthropic ; le juge par OpenAI, OpenRouter ou votre machine. Les vecteurs restent ceux de pplx-embed, par OpenRouter ou sur votre machine : le même index sert à toutes les combinaisons.</p>
       <div class="row"><label for="p-llm">Réponses</label><select id="p-llm">
         <option value="">Comme le mode</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic (Claude)</option><option value="local">Local</option>
@@ -444,9 +460,10 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
       <div class="row"><label for="p-embedding">Vecteurs</label><select id="p-embedding">
         <option value="">Comme le mode</option><option value="openrouter">OpenRouter</option><option value="local">Local</option>
       </select><span class="badge idle" id="p-embedding-state"></span></div>
-
-      <h2>Clé OpenAI</h2>
-      <p class="hint">Pour les réponses et pour le juge par l’API d’OpenAI. Vérifiée puis enregistrée dans la base, jamais renvoyée à la page. Créez-en une sur <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a>.</p>
+    </div>
+    <div class="card">
+      <h2>OpenAI</h2>
+      <p class="hint">Pour les réponses et pour le juge par l’API d’OpenAI. La clé est vérifiée puis enregistrée dans la base, jamais renvoyée à la page. Créez-en une sur <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a>.</p>
       <div class="state hint" id="openai-state"></div>
       <form class="row" id="openai-form">
         <label for="openai-key" class="sr">Clé OpenAI</label>
@@ -459,9 +476,10 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
         <input type="text" id="openai-model" autocomplete="off" spellcheck="false">
         <button class="btn">Enregistrer</button>
       </form>
-
-      <h2>Clé Anthropic</h2>
-      <p class="hint">Pour les réponses par Claude. Anthropic ne fournit ni juge ni vecteurs : choisissez-les ci-dessus. Créez une clé sur <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>.</p>
+    </div>
+    <div class="card">
+      <h2>Anthropic</h2>
+      <p class="hint">Pour les réponses par Claude. Anthropic ne fournit ni juge ni vecteurs : choisissez-les dans « Fournisseur par rôle ». Créez une clé sur <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>.</p>
       <div class="state hint" id="anthropic-state"></div>
       <form class="row" id="anthropic-form">
         <label for="anthropic-key" class="sr">Clé Anthropic</label>
@@ -474,21 +492,13 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
         <input type="text" id="anthropic-model" autocomplete="off" spellcheck="false">
         <button class="btn">Enregistrer</button>
       </form>
-
-      <h2>Modèle de décision par OpenRouter</h2>
-      <p class="hint">Le juge quand il passe par OpenRouter. Le seuil est réglé pour JEV : un autre modèle peut demander le sien (Comportement, plus bas). Laissez vide pour le modèle par défaut.</p>
-      <form class="row" id="judge-model-form">
-        <label for="judge-model">Modèle</label>
-        <input type="text" id="judge-model" autocomplete="off" spellcheck="false">
-        <button class="btn">Enregistrer</button>
-      </form>
     </div>
     <div class="card" id="local-card" hidden>
       <h2>Serveurs locaux</h2>
       <p class="hint">Au premier démarrage, chaque serveur télécharge son modèle (~17 Go en tout), puis le charge : comptez plusieurs minutes.</p>
       <ul class="servers" id="servers"></ul>
       <div class="row"><button type="button" class="btn ghost" id="servers-refresh">Actualiser</button></div>
-      <h2 style="margin-top:16px">Jeton Hugging Face</h2>
+      <h3>Jeton Hugging Face</h3>
       <p class="hint">Le juge Aplomb est sous licence : acceptez-la sur <a href="https://huggingface.co/empiriolabsai/aplomb-1" target="_blank" rel="noopener">huggingface.co/empiriolabsai/aplomb-1</a>, puis collez un jeton de lecture de ce compte (<a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">huggingface.co/settings/tokens</a>). Il ne sert qu’au premier téléchargement.</p>
       <div class="state hint" id="hf-state"></div>
       <form class="row" id="hf-form">
@@ -508,7 +518,7 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
       </details>
     </div>
     <div class="card" id="or-card" hidden>
-      <h2>Clé OpenRouter</h2>
+      <h2>OpenRouter</h2>
       <p class="hint">Une seule clé pour les trois modèles. Elle est vérifiée auprès d’OpenRouter puis enregistrée dans la base, jamais renvoyée à la page. Créez-en une sur <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>.</p>
       <div class="state hint" id="key-state"></div>
       <form class="row" id="key-form">
@@ -517,11 +527,18 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
         <button class="btn primary">Enregistrer</button>
         <button type="button" class="btn ghost" id="key-clear" hidden>Retirer</button>
       </form>
-      <h2 style="margin-top:16px">Modèle des réponses</h2>
+      <h3>Modèle des réponses</h3>
       <p class="hint">Modèle OpenRouter qui analyse la question et rédige la réponse. Il doit accepter la sortie JSON imposée (<em>structured outputs</em>). Laissez vide pour le modèle par défaut.</p>
       <form class="row" id="model-form">
-        <label for="model" class="sr">Modèle</label>
+        <label for="model" class="sr">Modèle des réponses</label>
         <input type="text" id="model" autocomplete="off" spellcheck="false">
+        <button class="btn">Enregistrer</button>
+      </form>
+      <h3>Modèle de décision</h3>
+      <p class="hint">Le juge quand il passe par OpenRouter. Le seuil est réglé pour le modèle par défaut : un autre peut demander le sien (Comportement, plus bas). Laissez vide pour le modèle par défaut.</p>
+      <form class="row" id="judge-model-form">
+        <label for="judge-model" class="sr">Modèle de décision</label>
+        <input type="text" id="judge-model" autocomplete="off" spellcheck="false">
         <button class="btn">Enregistrer</button>
       </form>
     </div>
@@ -538,16 +555,19 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
     </div>
     <div class="card">
       <h2>Comportement</h2>
-      <div class="row"><label for="agent-leads"><input type="checkbox" id="agent-leads"> Réponse approfondie conduite par l’agent</label></div>
-      <p class="hint">Le modèle choisit lui-même ses recherches à partir de la question, et découpe une question en plusieurs parties. Un appel de plus par question. Désactivé par défaut : mesuré seulement avec Claude, sans gain sur les questions simples.</p>
+      <label class="check" for="agent-leads"><input type="checkbox" id="agent-leads" aria-describedby="agent-leads-hint"> Réponse approfondie conduite par l’agent</label>
+      <p class="hint" id="agent-leads-hint">Le modèle choisit lui-même ses recherches à partir de la question, et découpe une question en plusieurs parties. Un appel de plus par question. Désactivé par défaut : mesuré seulement avec Claude, sans gain sur les questions simples.</p>
+      <h3>Seuil du juge</h3>
+      <p class="hint">Probabilité minimale (0 à 1) pour qu’une vidéo soit retenue dans une question générale. Plus bas : plus de vidéos citées, moins sûres. Laissez vide pour le réglage du fournisseur.</p>
       <form class="row" id="threshold-form">
-        <label for="threshold">Seuil du juge</label>
+        <label for="threshold" class="sr">Seuil du juge</label>
         <input type="text" id="threshold" inputmode="decimal" autocomplete="off" spellcheck="false">
         <button class="btn">Enregistrer</button>
       </form>
-      <p class="hint">Probabilité minimale (0 à 1) pour qu’une vidéo soit retenue dans une question générale. Plus bas : plus de vidéos citées, moins sûres. Laissez vide pour le réglage du fournisseur.</p>
+      <h3>Quota des invités</h3>
+      <p class="hint">Nombre de questions par heure et par invité. Laissez vide pour le réglage par défaut.</p>
       <form class="row" id="hourly-form">
-        <label for="hourly">Questions par heure et par invité</label>
+        <label for="hourly" class="sr">Questions par heure et par invité</label>
         <input type="text" id="hourly" inputmode="numeric" autocomplete="off" spellcheck="false">
         <button class="btn">Enregistrer</button>
       </form>
@@ -559,7 +579,7 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
       <ul id="gateway-groups" class="servers"></ul>
       <p id="gateway-peer" class="hint" style="margin-top:10px"></p>
     </div>
-    <p class="hint" id="settings-msg" role="status" style="margin-top:12px"></p>
+    <p class="toast" id="settings-msg" role="status" title="Fermer"></p>
   </section><!--/admin-->
 </main>
 
@@ -1141,7 +1161,8 @@ const SORTS = {
   long: (a, b) => (b.durationS || 0) - (a.durationS || 0),
   entries: (a, b) => b.entries - a.entries,
 };
-async function loadVideos() { videos = (await api('/api/admin/videos')).videos; renderVideos(); }
+let videosLoaded = false;
+async function loadVideos() { videos = (await api('/api/admin/videos')).videos; videosLoaded = true; renderVideos(); }
 function renderVideos() {
   const f = $('filter').value.trim().toLowerCase();
   const only = adminCollection();
@@ -1154,16 +1175,21 @@ function renderVideos() {
   const sort = SORTS[$('sort').value];
   if (sort) rows = [...rows].sort(sort);
   $('count').textContent = plural(rows.length, 'vidéo');
-  $('novideos').hidden = rows.length > 0 || !videos.length;
+  $('novideos').hidden = rows.length > 0 || !videosLoaded;
+  $('novideos').textContent = videos.length ? 'Aucune vidéo ne correspond.' : 'Aucune vidéo indexée pour l’instant : ajoutez des fichiers ci-dessus, puis mettez l’index à jour.';
   const body = $('videos'); body.textContent = '';
   for (const v of rows.slice(0, shown)) {
     const tr = el('tr');
     const img = el('img'); img.loading = 'lazy'; img.alt = ''; img.src = thumb(v.videoId);
     const tdImg = el('td'); tdImg.append(img);
     const a = newTab(el('a', null, v.title)); a.href = watch(v.videoId);
-    const tdTitle = el('td'); tdTitle.append(a);
+    // Écran étroit : les colonnes passent sous le titre, et l'état n'est dit que s'il reste à faire.
+    const sub = el('small', 'sub', [v.publishedAt, v.durationS ? ts(v.durationS) : null, plural(v.entries, 'extrait')].filter(Boolean).join(' · '));
+    if (incomplete(v)) sub.append(' ', el('span', 'badge warn', [v.enriched < v.chunks ? 'enrichi ' + num(v.enriched) + '/' + num(v.chunks) : null, v.pendingVectors ? plural(v.pendingVectors, 'vecteur') + ' en attente' : null].filter(Boolean).join(' · ')));
+    const tdTitle = el('td'); tdTitle.append(a, sub);
     const tdChan = el('td', 'opt nowrap', channels.find((c) => c.key === v.collection)?.name || v.collection); tdChan.hidden = channels.length < 2;
-    tr.append(tdImg, tdTitle, tdChan, el('td', 'opt nowrap', v.publishedAt || '—'), el('td', 'num opt', v.durationS ? ts(v.durationS) : '—'), el('td', 'num', num(v.entries)), meterCell(v.enriched, v.chunks), vectorCell(v.pendingVectors));
+    const tdMeter = meterCell(v.enriched, v.chunks), tdVectors = vectorCell(v.pendingVectors); tdMeter.classList.add('opt'); tdVectors.classList.add('opt');
+    tr.append(tdImg, tdTitle, tdChan, el('td', 'opt nowrap', v.publishedAt || '—'), el('td', 'num opt', v.durationS ? ts(v.durationS) : '—'), el('td', 'num opt', num(v.entries)), tdMeter, tdVectors);
     body.append(tr);
   }
   $('moreVideos').hidden = rows.length <= shown;
@@ -1284,7 +1310,8 @@ function showSettings(st) {
   $('mode-local-card').classList.toggle('on', st.mode === 'local');
   $('mode-or-card').classList.toggle('on', st.mode === 'openrouter');
   $('local-card').hidden = st.mode !== 'local';
-  $('or-card').hidden = st.mode !== 'openrouter';
+  // OpenRouter : sa clé et ses modèles dès qu'il sert, par le mode ou pour un seul rôle.
+  $('or-card').hidden = st.mode !== 'openrouter' && !['llm', 'judge', 'embedding'].some((role) => st.providers[role] === 'openrouter');
   const k = st.openrouterKey;
   $('key-state').textContent = k.set
     ? 'Clé enregistrée (' + k.hint + ')' + (k.source === 'environnement' ? ', lue dans la configuration du serveur.' : '.')
@@ -1350,7 +1377,7 @@ async function loadSettings() {
     showSettings(st);
     $('gateway-card').hidden = !st.guestGateway;
     if (!st.guestGateway) return;
-  } catch (err) { $('settings-msg').textContent = err.message; return; }
+  } catch (err) { say('Réglages illisibles : ' + err.message, true); return; }
   api('/api/gateway').then(g => {
     const on = g.origin && g.trusted && g.secretSet;
     $('gateway-state').textContent = on ? 'Ouvert sur ' + g.origin + ' : chaque invité ne voit que les collections de ses groupes.' : 'Accès invité désactivé' + (g.origin && !g.secretSet ? ' : secret de passerelle absent.' : '.');
@@ -1364,13 +1391,21 @@ async function loadSettings() {
       : 'Aucune requête de la passerelle depuis le démarrage.';
   }).catch(() => { $('gateway-state').textContent = 'État de la passerelle indisponible.'; $('gateway-groups').replaceChildren(); });
 }
-async function saveSetting(patch, done) {
+/** Retour après un réglage : un succès s'efface seul, un refus reste jusqu'au clic ou à l'action suivante. */
+let sayTimer = 0;
+function say(text, failed = false) {
   const msg = $('settings-msg');
-  msg.textContent = 'Enregistrement…';
+  clearTimeout(sayTimer);
+  msg.textContent = text; msg.classList.toggle('err', failed);
+  if (text && !failed) sayTimer = setTimeout(() => { msg.textContent = ''; }, 6000);
+}
+$('settings-msg').onclick = () => say('');
+async function saveSetting(patch, done) {
+  say('Enregistrement…');
   try {
     showSettings(await api('/api/settings', patch));
-    msg.textContent = done;
-  } catch (err) { if (settingsState) showSettings(settingsState); msg.textContent = 'Refusé : ' + err.message; }
+    say(done);
+  } catch (err) { if (settingsState) showSettings(settingsState); say('Refusé : ' + err.message, true); }
 }
 for (const input of document.querySelectorAll('input[name=provider]')) {
   input.onchange = () => saveSetting({ mode: input.value }, input.value === 'local'
