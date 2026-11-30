@@ -7,7 +7,7 @@ import { requestContextTokens } from './passages.js';
 import { lireContexte } from './read-context.js';
 import { entrySource, groupSources, reference, type AnswerSource } from './sources.js';
 import { foldAccents } from '../norm/normalize.js';
-import { AGENT_FINAL_NOTE, AGENT_PART_NOTE, AGENT_PROMPT, agentSchema, parseAgentTurn, type AgentPhrase } from '../prompts/agent.js';
+import { AGENT_FINAL_NOTE, AGENT_PART_NOTE, AGENT_PLAN_PROMPT, AGENT_PLAN_SCHEMA, AGENT_PROMPT, agentSchema, parseAgentPlan, parseAgentTurn, type AgentPhrase } from '../prompts/agent.js';
 import { getConfig } from '../config.js';
 import { llmFromConfig } from '../providers/llm.js';
 import { formatTimestamp } from '../windows/format.js';
@@ -287,14 +287,59 @@ export function renderWritten(written: Written[], sources: ReadonlyMap<string, A
 }
 
 export async function repondreAgent(pool: Pool, input: AnswerInput, options: AnswerOptions = {}): Promise<AnswerResult> {
+  const planned = agentLeads(options) ? await planAnswers(pool, input, options) : null;
+  // La question rendue reste celle de la personne, pas la partie confiée à un circuit.
+  if (planned) return { ...(await approfondir(pool, planned[0]!, input, options, planned.slice(1), input.question)), question: input.question };
   return approfondir(pool, await repondre(pool, { ...input, mode: 'détaillé' }, options), input, options);
+}
+
+/** L'agent part-il de la question (il choisit les circuits) ou de la réponse habituelle ? Essai : `RAGATOR_AGENT_PLAN=1`. */
+function agentLeads(options: AnswerOptions): boolean {
+  return options.agentLeads ?? process.env.RAGATOR_AGENT_PLAN === '1';
+}
+
+/**
+ * Premier tour conduit par l'agent : le modèle choisit les circuits (décompte, question précise, question
+ * générale), chacun lancé par `repondre` avec sa route imposée. `null` : pas de plan exploitable, ou une
+ * relance qui dépend du fil (elle se résout dans `repondre`) ; l'aiguillage habituel prend alors le relais.
+ * Rend d'abord les réponses qui ont trouvé quelque chose.
+ */
+async function planAnswers(pool: Pool, input: AnswerInput, options: AnswerOptions): Promise<AnswerResult[] | null> {
+  const llm = options.llm !== undefined ? options.llm : llmFromConfig(pool);
+  if (!llm || input.history?.length || !(await llm.available())) return null;
+  const progress = options.onProgress ?? (() => {});
+  progress({ étape: 'analyse' });
+  const corpus = await corpusLine(pool, input.collection);
+  let actions: ReturnType<typeof parseAgentPlan>;
+  try {
+    actions = parseAgentPlan(await llm.chat(AGENT_PLAN_PROMPT, [...(corpus ? [corpus] : []), `Question : ${input.question}`].join('\n'),
+      { maxTokens: 500, jsonSchema: AGENT_PLAN_SCHEMA, temperature: 0 }));
+  } catch {
+    return null;
+  }
+  if (!actions.length) return null;
+  const { onProgress: _onProgress, ...quiet } = options;
+  // Une seule recherche s'affiche au fil de l'eau : la première.
+  const results = await mapConcurrent(actions.map((action, index) => ({ action, index })), MAX_ACTIONS, ({ action, index }) => repondre(pool, {
+    ...input,
+    question: action.requete,
+    mode: 'détaillé',
+    forced: { circuit: action.circuit, ...(action.terme ? { term: action.terme } : {}), order: action.ordre },
+  }, index === 0 ? options : quiet));
+  return [...results.filter((r) => !r.refused), ...results.filter((r) => r.refused)];
 }
 
 /**
  * Approfondit une réponse déjà obtenue : recherches complémentaires au besoin, puis rédaction. Séparé de
  * `repondreAgent` pour comparer deux rédactions sur la même première réponse (banc d'évaluation).
  */
-export async function approfondir(pool: Pool, first: AnswerResult, input: AnswerInput, options: AnswerOptions = {}): Promise<AnswerResult> {
+export async function approfondir(
+  pool: Pool, first: AnswerResult, input: AnswerInput, options: AnswerOptions = {},
+  /** Autres recherches déjà faites (plan de l'agent), versées au dossier après la première. */
+  others: AnswerResult[] = [],
+  /** Question à laquelle répondre quand `first` ne porte que sur une partie. */
+  asked: string = first.resolvedQuestion,
+): Promise<AnswerResult> {
   const startedAt = Date.now();
   const progress = options.onProgress ?? (() => {});
   const llm = options.llm !== undefined ? options.llm : llmFromConfig(pool);
@@ -309,6 +354,11 @@ export async function approfondir(pool: Pool, first: AnswerResult, input: Answer
   dossier.addAnswer(first.resolvedQuestion, first);
   const steps: AgentStep[] = [];
   const considered = new Set(first.consideredVideoIds);
+  for (const other of others) {
+    const added = dossier.addAnswer(other.resolvedQuestion, other);
+    for (const id of other.consideredVideoIds) considered.add(id);
+    steps.push({ outil: 'chercher', requête: other.resolvedQuestion, sources: added });
+  }
   const corpus = await corpusLine(pool, input.collection);
   // Budget propre à cet appel : sa consigne est plus longue que celle d'une réponse ordinaire.
   const context = requestContextTokens();
@@ -316,7 +366,7 @@ export async function approfondir(pool: Pool, first: AnswerResult, input: Answer
   const outputTokens = Math.max(1200, Math.min(OUTPUT_TOKENS, Math.floor((context - promptTokens) * 0.45)));
   const budget = Math.max(3000, Math.floor((context - promptTokens - outputTokens) * CHARS_PER_TOKEN));
   const chat = (dossierText: string, note: string) => llm.chat(AGENT_PROMPT, [
-    ...(corpus ? [corpus] : []), `Question : ${first.resolvedQuestion}`, '', 'Dossier :', dossierText, '', note,
+    ...(corpus ? [corpus] : []), `Question : ${asked}`, '', 'Dossier :', dossierText, '', note,
   ].join('\n'), { maxTokens: outputTokens, jsonSchema: agentSchema(dossier.aliases()), temperature: 0 });
   let written: Written[] = [];
   let invalid: string[] = [];

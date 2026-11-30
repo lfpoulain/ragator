@@ -5,7 +5,7 @@ import { getMetaString } from '../db/meta.js';
 import type { LlmClient } from '../providers/llm.js';
 import { ANALYZE_SCHEMA, ANALYZE_SYSTEM_PROMPT, parseAnalysis } from '../prompts/analyze.js';
 import { classify, type RoutedQuery } from './classify.js';
-import { decideRoute } from './route.js';
+import { decideRoute, type RouteProposal } from './route.js';
 import { asksAboutAction } from './action-proof.js';
 import { lexique, resolveTerm } from './resolve.js';
 import { findSeries, withoutSeries, type Series } from './series.js';
@@ -110,6 +110,8 @@ export async function analyzeQuestion(
   /** Ligne « Corpus : … » (`corpusLine`) : de quelle chaîne viennent les vidéos. */
   corpus: string | null = null,
   collection?: string,
+  /** Route imposée par l'agent (réponse approfondie) : elle remplace celle que l'analyse propose. */
+  forced?: RouteProposal,
 ): Promise<QuestionAnalysis> {
   const rules = classify(question);
   const fallback = (note: string | null): QuestionAnalysis => {
@@ -141,7 +143,7 @@ export async function analyzeQuestion(
   // Sigle de moins de 3 lettres : il se confond avec un mot court ou une interjection (« ha » pour Home
   // Assistant comptait une enceinte de 2018) ; écarté des variantes.
   const proposedTerm = analysis.terme ? normalized(analysis.terme) : null;
-  const decision = decideRoute(question, rules, {
+  const decision = forced ? decideRoute(question, rules, forced, (term) => inCorpus(term, words), true) : decideRoute(question, rules, {
     route: analysis.route,
     general: analysis.generale,
     order: analysis.ordre,

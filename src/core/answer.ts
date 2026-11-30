@@ -1,5 +1,7 @@
 import type { Pool } from 'pg';
 import { classify, type Route, type RoutedQuery } from './classify.js';
+import type { RouteProposal } from './route.js';
+import { tokenizeText } from '../norm/normalize.js';
 import { MAX_HISTORY_TURNS, resolveFollowUp, sceneRefs, type SceneRef, type Turn } from './followup.js';
 import { answerFromScenes } from './scene-memory.js';
 import { chercher, type SearchResult } from './search.js';
@@ -103,6 +105,16 @@ export interface AnswerInput {
   history?: Turn[];
   /** Collection (créateur de contenu) à laquelle se limiter ; absente : toutes. */
   collection?: string;
+  /** Circuit choisi par l'agent de la réponse approfondie, à la place de l'aiguillage. */
+  forced?: ForcedRoute;
+}
+
+/** Les trois circuits qu'un agent peut demander : décompte exact, question précise, question générale. */
+export interface ForcedRoute {
+  circuit: 'compter' | 'trouver' | 'parcourir';
+  /** Mot ou nom à compter (`compter`). */
+  term?: string;
+  order?: 'premiere' | 'derniere' | null;
 }
 
 export interface AnswerOptions {
@@ -118,6 +130,8 @@ export interface AnswerOptions {
   judgeThreshold?: number;
   /** Progression, pour un affichage au fil de l'eau (interface web) ; la réponse finale reste celle rendue. */
   onProgress?: (progress: AnswerProgress) => void;
+  /** Réponse approfondie : l'agent choisit lui-même les circuits à partir de la question. Défaut : `RAGATOR_AGENT_PLAN=1`. */
+  agentLeads?: boolean;
 }
 
 /**
@@ -180,6 +194,17 @@ interface Gathered {
   note: string | null;
   expansion: ExpansionResult | null;
   retrieval: Retrieval;
+}
+
+function forcedProposal(forced: ForcedRoute): RouteProposal {
+  const term = forced.term ? tokenizeText(forced.term).tokens.join(' ') : null;
+  return {
+    route: forced.circuit === 'compter' ? 'lister' : 'chercher',
+    general: forced.circuit === 'parcourir',
+    order: forced.circuit === 'trouver' ? null : (forced.order ?? null),
+    term: term || null,
+    alternatives: [],
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -589,7 +614,7 @@ async function answerQuestion(pool: Pool, input: AnswerInput, options: AnswerOpt
       )
     : null;
   speculation?.catch(() => {});
-  const analysis = followUp.clarify || !analyzer ? null : await analyzeQuestion(pool, question, analyzer, corpus, input.collection);
+  const analysis = followUp.clarify || !analyzer ? null : await analyzeQuestion(pool, question, analyzer, corpus, input.collection, input.forced ? forcedProposal(input.forced) : undefined);
   const routed: RoutedQuery = followUp.clarify
     ? { ...classify(question), route: 'clarifier', reason: 'référence ambiguë' }
     : (analysis?.routed ?? classify(question));

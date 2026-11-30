@@ -78,3 +78,28 @@ describe('réponse approfondie : gros dossiers et sorties coupées', () => {
     expect(parseAgentTurn(cut)?.phrases.map((p) => p.titre)).toEqual(['A']);
   });
 });
+
+describe('plan de l’agent (premier tour de la réponse approfondie)', () => {
+  it('garde les actions bien formées, trois au plus', async () => {
+    const { parseAgentPlan } = await import('../../src/prompts/agent.js');
+    const raw = JSON.stringify({ actions: [
+      { circuit: 'compter', requete: 'Combien de fois disent-ils NordVPN ?', terme: 'NordVPN', ordre: 'aucun' },
+      { circuit: 'compter', requete: 'Un décompte sans terme', terme: '', ordre: 'aucun' },
+      { circuit: 'parcourir', requete: 'Quand utilisent-ils une visseuse ?', terme: '', ordre: 'derniere' },
+      { circuit: 'inventé', requete: 'Autre chose', terme: '', ordre: 'aucun' },
+      { circuit: 'trouver', requete: 'Pourquoi ce choix ?', terme: '', ordre: 'aucun' },
+      { circuit: 'trouver', requete: 'Une quatrième action', terme: '', ordre: 'aucun' },
+    ] });
+    expect(parseAgentPlan(raw)).toEqual([
+      { circuit: 'compter', requete: 'Combien de fois disent-ils NordVPN ?', terme: 'NordVPN', ordre: null },
+      { circuit: 'parcourir', requete: 'Quand utilisent-ils une visseuse ?', terme: '', ordre: 'derniere' },
+      { circuit: 'trouver', requete: 'Pourquoi ce choix ?', terme: '', ordre: null },
+    ]);
+  });
+
+  it('une sortie inexploitable ne donne aucun plan : l’aiguillage habituel reprend', async () => {
+    const { parseAgentPlan } = await import('../../src/prompts/agent.js');
+    expect(parseAgentPlan('pas du JSON')).toEqual([]);
+    expect(parseAgentPlan('{"actions": "non"}')).toEqual([]);
+  });
+});

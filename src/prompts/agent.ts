@@ -137,3 +137,73 @@ export function parseAgentTurn(raw: string): AgentTurn | null {
     }),
   };
 }
+
+/**
+ * Premier tour de la réponse approfondie conduite par l'agent : le modèle lit la question et choisit lui-même
+ * les circuits à lancer, à la place de l'aiguillage par règles. Aucun exemple tiré d'un corpus.
+ */
+export const AGENT_PLAN_PROMPT = `Tu prépares la réponse à une question sur un corpus de vidéos YouTube ; la ligne « Corpus » dit de quelle chaîne elles viennent. Tu ne réponds pas : tu choisis les recherches à lancer, en JSON. Tu verras leurs résultats ensuite et pourras en demander d'autres.
+
+Trois circuits :
+- "compter" : le programme compte exactement toutes les vidéos et tous les passages où un mot ou un nom est dit ou montré. Pour « combien de fois », « dans quelles vidéos parle-t-on de X », « toutes les mentions de X », et pour la première ou la dernière MENTION d'un mot ("ordre"). "terme" : ce mot ou ce nom, tel qu'il serait prononcé ou écrit. Seulement quand la question porte sur le mot lui-même. Dès qu'elle demande ce qu'ils FONT avec la chose (l'utiliser, la tester, la fabriquer, l'acheter), ce qu'ils en pensent, ou un thème, une mention ne prouve rien : c'est "parcourir".
+- "trouver" : la réponse tient dans une vidéo, un projet ou un moment : un fait, une raison, une manière de faire, une valeur. Les meilleurs passages sont lus d'un bloc.
+- "parcourir" : la réponse couvre plusieurs vidéos : toutes les fois où ils font ou disent quelque chose, les éléments d'une liste répartis sur la chaîne, un avis qui revient. Chaque vidéo candidate est jugée séparément. Pour la première ou la dernière fois qu'ils FONT quelque chose, indique "ordre".
+
+"requete" : la question à poser au circuit, complète et autonome, en français. Le plus souvent c'est la question elle-même, recopiée. Une question qui a plusieurs parties distinctes (une comparaison, deux sujets, un fait puis sa raison) se découpe en plusieurs actions, une par partie, trois au plus. Ne multiplie pas les actions pour une question simple.
+
+Réponds uniquement avec le JSON demandé.`;
+
+export const AGENT_PLAN_SCHEMA = {
+  name: 'plan_de_recherche',
+  schema: {
+    type: 'object',
+    properties: {
+      actions: {
+        type: 'array',
+        maxItems: 3,
+        items: {
+          type: 'object',
+          properties: {
+            circuit: { type: 'string', enum: ['compter', 'trouver', 'parcourir'] },
+            requete: { type: 'string' },
+            terme: { type: 'string' },
+            ordre: { type: 'string', enum: ['aucun', 'premiere', 'derniere'] },
+          },
+          required: ['circuit', 'requete', 'terme', 'ordre'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['actions'],
+    additionalProperties: false,
+  },
+};
+
+export interface PlannedAction {
+  circuit: 'compter' | 'trouver' | 'parcourir';
+  requete: string;
+  terme: string;
+  ordre: 'premiere' | 'derniere' | null;
+}
+
+/** Lecture tolérante du plan ; liste vide si la sortie est inexploitable (l'aiguillage habituel prend le relais). */
+export function parseAgentPlan(raw: string): PlannedAction[] {
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start === -1 || end <= start) return [];
+  try {
+    const parsed = JSON.parse(raw.slice(start, end + 1)) as { actions?: unknown };
+    if (!Array.isArray(parsed.actions)) return [];
+    return parsed.actions.flatMap((a): PlannedAction[] => {
+      const action = a as Record<string, unknown> | null;
+      const circuit = action?.circuit;
+      const requete = typeof action?.requete === 'string' ? action.requete.trim().slice(0, 400) : '';
+      const terme = typeof action?.terme === 'string' ? action.terme.trim() : '';
+      if ((circuit !== 'compter' && circuit !== 'trouver' && circuit !== 'parcourir') || requete.length < 4) return [];
+      if (circuit === 'compter' && !terme) return [];
+      return [{ circuit, requete, terme, ordre: action?.ordre === 'premiere' || action?.ordre === 'derniere' ? action.ordre : null }];
+    }).slice(0, 3);
+  } catch {
+    return [];
+  }
+}

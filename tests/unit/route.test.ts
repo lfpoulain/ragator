@@ -40,6 +40,16 @@ describe('aiguillage : le LLM choisit entre trois familles, le code vérifie', (
     expect(decide('Combien de fois disent-ils Nord VPN ?', { route: 'lister', term: 'nord vpn', alternatives: ['nordvpn'] })).toMatchObject({ route: 'lister', term: 'nordvpn', alternatives: [] });
   });
 
+  it('circuit choisi par l’agent : seule la présence du terme dans le corpus est vérifiée', () => {
+    const trusted = (question: string, proposal: Partial<RouteProposal>) =>
+      decideRoute(question, classify(question), { route: 'chercher', general: false, order: null, term: null, alternatives: [], ...proposal }, inCorpus, true);
+    // Les règles liraient une question générale, et un décompte sans unité nommée : l'agent décide.
+    expect(trusted('Quand parlent-ils de leur déménagement ?', {})).toMatchObject({ route: 'chercher', general: false });
+    expect(trusted('Ont-ils un module ?', { route: 'lister', term: 'module' })).toMatchObject({ route: 'lister', term: 'module' });
+    expect(trusted('La première mention de NordVPN', { general: true })).toMatchObject({ route: 'chercher', general: true, order: null });
+    expect(trusted('Combien de fois disent-ils Zorglub ?', { route: 'lister', term: 'zorglub' })).toMatchObject({ route: 'chercher', general: true, term: null });
+  });
+
   it('première / dernière fois écrite : les règles décident ; sinon l’ordre du LLM vaut pour un décompte ou une question générale', () => {
     expect(decide('La première mention de NordVPN', { general: true, order: 'derniere', term: 'module' })).toMatchObject({ route: 'lister', order: 'premiere', term: 'nordvpn' });
     expect(decide('La dernière fois où ils utilisent un module', { route: 'lister', term: 'module' })).toMatchObject({ route: 'chercher', general: true, order: 'derniere', term: null });

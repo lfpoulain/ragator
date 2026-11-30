@@ -37,18 +37,22 @@ const COUNTED_NOUN = /\bcombien\s+(?:de\s+|d['’])([\p{L}-]+)/iu;
  *    parlé de X ? » attend une réponse, pas une liste de lignes.
  * 3. Un décompte exige un terme présent dans le corpus : on ne compte pas un mot que personne ne dit.
  */
-export function decideRoute(question: string, rules: RoutedQuery, llm: RouteProposal, inCorpus: (term: string) => boolean): RouteDecision {
+export function decideRoute(
+  question: string, rules: RoutedQuery, llm: RouteProposal, inCorpus: (term: string) => boolean,
+  /** Choix d'un agent qui verra le résultat et pourra chercher autrement : seule la condition 3 s'applique. */
+  trusted = false,
+): RouteDecision {
   const notes: string[] = [];
-  const proposal: RouteProposal = rules.order
+  const proposal: RouteProposal = rules.order && !trusted
     ? { route: rules.route, general: rules.general, order: rules.order, term: rules.term, alternatives: llm.alternatives.filter((t) => t !== rules.term) }
     : llm;
   let route = proposal.route;
-  let general = proposal.general || rules.general;
-  if (NARROW.has(route) && rules.route !== route) {
+  let general = proposal.general || (rules.general && !trusted);
+  if (!trusted && NARROW.has(route) && rules.route !== route) {
     notes.push(`route « ${route} » proposée sans accord des règles : recherche classée`);
     route = 'chercher';
   }
-  if (route === 'lister' && !proposal.order) {
+  if (!trusted && route === 'lister' && !proposal.order) {
     const counted = COUNTED_NOUN.exec(question)?.[1];
     if (counted !== undefined && !IS_COUNT_UNIT.test(counted)) {
       notes.push('quantité demandée dans le contenu : recherche de la valeur dans les extraits');
