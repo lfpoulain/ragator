@@ -246,7 +246,7 @@ doit repérer 40 vidéos dans un long contexte en oublie. D'où trois temps :
    classées, puis 100 de plus tant que la vague précédente en a gardé au moins
    10 %. Un sujet étroit s'arrête vite ; un sujet large va chercher des vidéos pertinentes bien
    au-delà des 150 premières. Les
-   vidéos au-dessus de `JUDGE_THRESHOLD` (0,3) sont gardées, **par probabilité
+   vidéos au-dessus du seuil du juge (0,3 ; Réglages → Comportement, ou `JUDGE_THRESHOLD`) sont gardées, **par probabilité
    décroissante**. Prise au mot : « quand utilisent-ils X » exige qu'ils
    l'utilisent dans la vidéo, en parler ne suffit pas.
    Quand la question nomme la cible d'un geste (« souder du laiton »), une vidéo doit la citer.

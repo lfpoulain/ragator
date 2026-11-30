@@ -10,7 +10,7 @@ import { MAX_HISTORY_TURNS, MAX_TURN_SCENES, type Turn, type SceneRef } from '..
 import { channelStats, stats } from '../core/stats.js';
 import { listCollections, resolveCollection } from '../core/collections.js';
 import { nearbyVideos } from '../core/nearby-videos.js';
-import { getConfig, loadConfig, MODES, PROJECT_ROOT, type Mode } from '../config.js';
+import { guestHourlySetting, getConfig, loadConfig, MODES, PROJECT_ROOT, type Mode } from '../config.js';
 import { checkOpenAiKey, checkOpenRouterKey, localStatus, PROVIDER_KEYS, publicSettings, readStoredSettings, saveSettings, type ProviderKey, type SettingKey } from '../settings.js';
 import { checkAnthropicKey } from '../providers/anthropic.js';
 import { createAdmin } from './admin.js';
@@ -73,8 +73,6 @@ const MAX_QUESTION_CHARS = 1000;
 const MAX_CONCURRENT_ASKS = 4;
 /** Places que les invités peuvent occuper ensemble : l'administration garde toujours les siennes. */
 const MAX_GUEST_ASKS = 2;
-/** Questions par heure et par invité, sauf `RAGATOR_GUEST_HOURLY`. */
-const GUEST_HOURLY = 30;
 
 function send(
   res: ServerResponse,
@@ -272,8 +270,8 @@ export function createWebServer(
   let asking = 0;
   const gateway = gatewayConfig(process.env);
   const settingsView = () => gateway.origin ? { ...publicSettings(), guestGateway: true } : publicSettings();
-  const hourly = Number(process.env.RAGATOR_GUEST_HOURLY ?? '');
-  const guests = createGuestLimiter({ perHour: Number.isInteger(hourly) && hourly > 0 ? hourly : GUEST_HOURLY, concurrent: MAX_GUEST_ASKS });
+  // Lu à chaque question : le quota réglé dans l'interface s'applique sans redémarrer.
+  const guests = createGuestLimiter({ get perHour() { return guestHourlySetting(); }, concurrent: MAX_GUEST_ASKS });
   const throttle = createAuthThrottle();
   /** Dernière adresse d'où la passerelle s'est présentée avec le bon secret (réglage de RAGATOR_GATEWAY_PEERS). */
   let gatewayPeer: string | null = null;
@@ -497,7 +495,8 @@ export function createWebServer(
           const text = (key: string) => (typeof body[key] === 'string' ? (body[key] as string).slice(0, 500) : undefined);
           const patch: Partial<Record<SettingKey, string>> = {};
           for (const key of ['mode', 'openrouterKey', 'llmModel', 'password', 'localLlmUrl', 'localEmbeddingUrl', 'localJudgeUrl', 'hfToken',
-            'openaiKey', 'anthropicKey', 'openaiModel', 'anthropicModel', 'judgeModel', 'llmProvider', 'judgeProvider', 'embeddingProvider'] as const) {
+            'openaiKey', 'anthropicKey', 'openaiModel', 'anthropicModel', 'judgeModel', 'llmProvider', 'judgeProvider', 'embeddingProvider',
+            'agentLeads', 'judgeThreshold', 'guestHourly'] as const) {
             const value = text(key);
             if (value !== undefined) patch[key] = value;
           }
@@ -505,6 +504,13 @@ export function createWebServer(
             return send(res, 400, { error: 'Un mot de passe est obligatoire tant que le port est publié sur le réseau.' });
           }
           if (patch.mode && !MODES.includes(patch.mode.trim() as Mode)) return send(res, 400, { error: 'mode attendu : local ou openrouter' });
+          if (patch.agentLeads?.trim() && !/^[01]$/.test(patch.agentLeads.trim())) return send(res, 400, { error: 'valeur attendue : 0 ou 1' });
+          if (patch.judgeThreshold?.trim()) {
+            const value = Number(patch.judgeThreshold.trim().replace(',', '.'));
+            if (!Number.isFinite(value) || value < 0 || value > 1) return send(res, 400, { error: 'seuil attendu : un nombre entre 0 et 1' });
+            patch.judgeThreshold = String(value);
+          }
+          if (patch.guestHourly?.trim() && !/^[1-9]\d{0,3}$/.test(patch.guestHourly.trim())) return send(res, 400, { error: 'nombre de questions attendu : un entier de 1 à 9999' });
           if (patch.openrouterKey?.trim()) {
             const refused = await checkOpenRouterKey(patch.openrouterKey.trim());
             if (refused) return send(res, 400, { error: refused });

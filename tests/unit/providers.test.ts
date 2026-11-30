@@ -83,3 +83,26 @@ describe('schéma envoyé à Anthropic', () => {
     expect(schema.properties.claims.minItems).toBe(1);
   });
 });
+
+describe('réglages de comportement : l’interface l’emporte sur la variable', () => {
+  it('seuil du juge, agent en tête et quota des invités', async () => {
+    const { agentLeadsSetting, guestHourlySetting, setStoredSettings, DEFAULT_GUEST_HOURLY } = await import('../../src/config.js');
+    const env = { OPENROUTER_API_KEY: 'sk-or-test', RAGATOR_MODE: 'openrouter', JUDGE_THRESHOLD: '0.2' } as NodeJS.ProcessEnv;
+    expect(loadConfig(env, {}).judge?.threshold).toBe(0.2);
+    expect(loadConfig(env, { judgeThreshold: '0.55' }).judge?.threshold).toBe(0.55);
+    try {
+      setStoredSettings({});
+      expect(agentLeadsSetting({})).toBe(false);
+      expect(agentLeadsSetting({ RAGATOR_AGENT_PLAN: '1' })).toBe(true);
+      expect(guestHourlySetting({})).toBe(DEFAULT_GUEST_HOURLY);
+      expect(guestHourlySetting({ RAGATOR_GUEST_HOURLY: '12' })).toBe(12);
+      setStoredSettings({ agentLeads: '0', guestHourly: '5' });
+      expect(agentLeadsSetting({ RAGATOR_AGENT_PLAN: '1' })).toBe(false);
+      expect(guestHourlySetting({ RAGATOR_GUEST_HOURLY: '12' })).toBe(5);
+      setStoredSettings({ agentLeads: '1' });
+      expect(agentLeadsSetting({})).toBe(true);
+    } finally {
+      setStoredSettings({});
+    }
+  });
+});

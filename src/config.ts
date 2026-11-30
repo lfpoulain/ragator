@@ -129,6 +129,30 @@ export interface StoredSettings {
   openaiModel?: string;
   anthropicModel?: string;
   judgeModel?: string;
+  /** Réponse approfondie conduite par l'agent : « 1 » ou « 0 » ; absent : `RAGATOR_AGENT_PLAN`. */
+  agentLeads?: string;
+  /** Seuil du juge (0 à 1) ; absent : `JUDGE_THRESHOLD`, sinon le défaut du fournisseur. */
+  judgeThreshold?: string;
+  /** Questions par heure et par invité ; absent : `RAGATOR_GUEST_HOURLY`, sinon le défaut. */
+  guestHourly?: string;
+}
+
+/** Questions par heure et par invité quand rien n'est réglé. */
+export const DEFAULT_GUEST_HOURLY = 30;
+
+/** L'agent conduit-il la réponse approfondie ? Le réglage de l'interface l'emporte sur la variable. */
+export function agentLeadsSetting(env: NodeJS.ProcessEnv = process.env): boolean {
+  const stored = getStoredSettings().agentLeads;
+  return stored === undefined ? env.RAGATOR_AGENT_PLAN === '1' : stored === '1';
+}
+
+/** Quota horaire d'un invité : réglage de l'interface, sinon variable, sinon défaut. */
+export function guestHourlySetting(env: NodeJS.ProcessEnv = process.env): number {
+  for (const raw of [getStoredSettings().guestHourly, env.RAGATOR_GUEST_HOURLY]) {
+    const value = Number(raw ?? '');
+    if (Number.isInteger(value) && value > 0) return value;
+  }
+  return DEFAULT_GUEST_HOURLY;
 }
 
 /**
@@ -228,7 +252,7 @@ function openRouterModels(env: NodeJS.ProcessEnv, stored: StoredSettings): Model
       const judgeModel = stored.judgeModel?.trim() || env.OPENROUTER_JUDGE_MODEL?.trim() || DEFAULT_JUDGE_MODEL;
       // Le seuil de 0,3 est réglé sur JEV : un autre modèle de décision peut demander le sien (JUDGE_THRESHOLD).
       return { kind: 'jev' as const, label: /\/jev\b/i.test(judgeModel) ? 'JEV' : judgeModel.replace(/^.*\//, ''), baseUrl: 'https://openrouter.ai/api', apiKey, model: judgeModel,
-        parallel: 32, threshold: probabilityFromEnv('JUDGE_THRESHOLD', env.JUDGE_THRESHOLD, 0.3) };
+        parallel: 32, threshold: probabilityFromEnv('JUDGE_THRESHOLD', stored.judgeThreshold ?? env.JUDGE_THRESHOLD, 0.3) };
     })(),
   };
 }
@@ -245,7 +269,7 @@ function openAiModels(env: NodeJS.ProcessEnv, stored: StoredSettings): Pick<Mode
     // 4 164 décisions) : ses probabilités sont tranchées (69 % sous 0,1, 15 % au-dessus de 0,9), si bien que le
     // seuil compte peu. De 0,3 à 0,55 le compromis rappel / précision ne bouge pas (F1 0,59 à 0,60) ; 0,4 est gardé.
     judge: { kind: 'openai', label: 'GPT-6 Luna', baseUrl: OPENAI_BASE_URL, apiKey, model: DEFAULT_OPENAI_MODEL, parallel: 16,
-      threshold: probabilityFromEnv('JUDGE_THRESHOLD', env.JUDGE_THRESHOLD, 0.4) },
+      threshold: probabilityFromEnv('JUDGE_THRESHOLD', stored.judgeThreshold ?? env.JUDGE_THRESHOLD, 0.4) },
   };
 }
 
@@ -314,7 +338,7 @@ function localModels(env: NodeJS.ProcessEnv, stored: StoredSettings): Models {
       apiKey: 'local',
       model: 'aplomb-1',
       parallel: 1,
-      threshold: probabilityFromEnv('JUDGE_THRESHOLD', env.JUDGE_THRESHOLD, 0.4),
+      threshold: probabilityFromEnv('JUDGE_THRESHOLD', stored.judgeThreshold ?? env.JUDGE_THRESHOLD, 0.4),
     },
   };
 }

@@ -1,6 +1,6 @@
 import { lookup } from 'node:dns/promises';
 import type { Pool } from 'pg';
-import { DEFAULT_ANTHROPIC_LLM_MODEL, DEFAULT_JUDGE_MODEL, DEFAULT_LLM_MODEL, DEFAULT_OPENAI_MODEL, EMBEDDING_PROVIDERS, getConfig, getStoredSettings, JUDGE_PROVIDERS, LLM_PROVIDERS, LOCAL_DEFAULTS, MODES, OPENAI_BASE_URL, OPENROUTER_BASE_URL, setStoredSettings, type Mode, type StoredSettings } from './config.js';
+import { agentLeadsSetting, DEFAULT_GUEST_HOURLY, guestHourlySetting, DEFAULT_ANTHROPIC_LLM_MODEL, DEFAULT_JUDGE_MODEL, DEFAULT_LLM_MODEL, DEFAULT_OPENAI_MODEL, EMBEDDING_PROVIDERS, getConfig, getStoredSettings, JUDGE_PROVIDERS, LLM_PROVIDERS, LOCAL_DEFAULTS, MODES, OPENAI_BASE_URL, OPENROUTER_BASE_URL, setStoredSettings, type Mode, type StoredSettings } from './config.js';
 import { setMeta } from './db/meta.js';
 import { withTransaction, type Db } from './db/pool.js';
 
@@ -12,7 +12,7 @@ import { withTransaction, type Db } from './db/pool.js';
  */
 const META_KEY = 'settings';
 const TEXT_KEYS = ['openrouterKey', 'llmModel', 'password', 'localLlmUrl', 'localEmbeddingUrl', 'localJudgeUrl', 'hfToken',
-  'openaiKey', 'anthropicKey', 'openaiModel', 'anthropicModel', 'judgeModel'] as const;
+  'openaiKey', 'anthropicKey', 'openaiModel', 'anthropicModel', 'judgeModel', 'agentLeads', 'judgeThreshold', 'guestHourly'] as const;
 /** Fournisseur de chaque rôle : valeurs fermées, comme le mode. */
 export const PROVIDER_KEYS = { llmProvider: LLM_PROVIDERS, judgeProvider: JUDGE_PROVIDERS, embeddingProvider: EMBEDDING_PROVIDERS } as const;
 export type ProviderKey = keyof typeof PROVIDER_KEYS;
@@ -108,6 +108,15 @@ export function publicSettings(env: NodeJS.ProcessEnv = process.env) {
     anthropicModel: stored.anthropicModel || env.ANTHROPIC_LLM_MODEL?.trim() || DEFAULT_ANTHROPIC_LLM_MODEL,
     judgeModel: stored.judgeModel || env.OPENROUTER_JUDGE_MODEL?.trim() || DEFAULT_JUDGE_MODEL,
     defaults: { openaiModel: DEFAULT_OPENAI_MODEL, anthropicModel: DEFAULT_ANTHROPIC_LLM_MODEL, judgeModel: DEFAULT_JUDGE_MODEL },
+    // Comportement : la valeur qui sert, et si elle vient de l'interface (sinon variable ou défaut).
+    behaviour: {
+      agentLeads: agentLeadsSetting(env),
+      judgeThreshold: config.judge?.threshold ?? null,
+      judgeThresholdSet: stored.judgeThreshold !== undefined,
+      guestHourly: guestHourlySetting(env),
+      guestHourlySet: stored.guestHourly !== undefined,
+      defaultGuestHourly: DEFAULT_GUEST_HOURLY,
+    },
   };
 }
 

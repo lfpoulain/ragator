@@ -243,7 +243,7 @@ Le site Caddy conserve le Host public, efface les en-têtes d’identité reçus
 
 Les invités utilisent la même interface que vous, sans les onglets Administration et Réglages : la page qu’ils reçoivent est la page principale privée de ce code. Garde-fous de cet accès :
 
-- chaque invité pose une question à la fois et 30 par heure (`RAGATOR_GUEST_HOURLY`) ; les invités n’occupent jamais plus de deux des quatre places de réponse ;
+- chaque invité pose une question à la fois et 30 par heure (Réglages → Comportement, ou `RAGATOR_GUEST_HOURLY`) ; les invités n’occupent jamais plus de deux des quatre places de réponse ;
 - la réponse qu’ils reçoivent est une liste fermée de champs (ni modèle, ni motif interne d’une réponse partielle) ; leurs questions sont journalisées à part (`npm run journal`, origine `invite`), sans le compte ;
 - `RAGATOR_GATEWAY_PEERS` (adresse Tailscale du VPS, ou plage CIDR) : seule cette machine peut se présenter comme la passerelle, et aucune de ses requêtes n’atteint l’administration, même avec le mot de passe. **Réglages → Accès invité** affiche l’adresse d’où la passerelle se connecte : ne renseignez la variable que si c’est bien celle du VPS (derrière certains réseaux Docker, Ragator ne voit que l’adresse du pont) ;
 - un mauvais mot de passe d’administration répété depuis une même adresse reçoit des réponses de plus en plus tardives, puis `429` ;

@@ -436,7 +436,7 @@ a.cite:hover { background: var(--accent); color: #fff; }
       </form>
 
       <h2>Modèle de décision par OpenRouter</h2>
-      <p class="hint">Le juge quand il passe par OpenRouter. Le seuil est réglé pour JEV : un autre modèle peut demander le sien (<code>JUDGE_THRESHOLD</code>). Laissez vide pour le modèle par défaut.</p>
+      <p class="hint">Le juge quand il passe par OpenRouter. Le seuil est réglé pour JEV : un autre modèle peut demander le sien (Comportement, plus bas). Laissez vide pour le modèle par défaut.</p>
       <form class="row" id="judge-model-form">
         <label for="judge-model">Modèle</label>
         <input type="text" id="judge-model" autocomplete="off" spellcheck="false">
@@ -494,6 +494,22 @@ a.cite:hover { background: var(--accent); color: #fff; }
         <input type="password" id="pw" placeholder="Nouveau mot de passe" autocomplete="new-password">
         <button class="btn">Enregistrer</button>
         <button type="button" class="btn ghost" id="pw-clear" hidden>Retirer</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Comportement</h2>
+      <div class="row"><label for="agent-leads"><input type="checkbox" id="agent-leads"> Réponse approfondie conduite par l’agent</label></div>
+      <p class="hint">Le modèle choisit lui-même ses recherches à partir de la question, et découpe une question en plusieurs parties. Un appel de plus par question. Désactivé par défaut : mesuré seulement avec Claude, sans gain sur les questions simples.</p>
+      <form class="row" id="threshold-form">
+        <label for="threshold">Seuil du juge</label>
+        <input type="text" id="threshold" inputmode="decimal" autocomplete="off" spellcheck="false">
+        <button class="btn">Enregistrer</button>
+      </form>
+      <p class="hint">Probabilité minimale (0 à 1) pour qu’une vidéo soit retenue dans une question générale. Plus bas : plus de vidéos citées, moins sûres. Laissez vide pour le réglage du fournisseur.</p>
+      <form class="row" id="hourly-form">
+        <label for="hourly">Questions par heure et par invité</label>
+        <input type="text" id="hourly" inputmode="numeric" autocomplete="off" spellcheck="false">
+        <button class="btn">Enregistrer</button>
       </form>
     </div>
     <div class="card" id="gateway-card" hidden>
@@ -1218,6 +1234,11 @@ function showSettings(st) {
     $(name + '-model').placeholder = st.defaults[name + 'Model'];
     $(name + '-model').value = st[name + 'Model'] === st.defaults[name + 'Model'] ? '' : st[name + 'Model'];
   }
+  $('agent-leads').checked = st.behaviour.agentLeads;
+  $('threshold').placeholder = st.behaviour.judgeThreshold === null ? 'aucun juge' : String(st.behaviour.judgeThreshold).replace('.', ',');
+  $('threshold').value = st.behaviour.judgeThresholdSet ? String(st.behaviour.judgeThreshold).replace('.', ',') : '';
+  $('hourly').placeholder = String(st.behaviour.defaultGuestHourly);
+  $('hourly').value = st.behaviour.guestHourlySet ? String(st.behaviour.guestHourly) : '';
   $('judge-model').placeholder = st.defaults.judgeModel;
   $('judge-model').value = st.judgeModel === st.defaults.judgeModel ? '' : st.judgeModel;
   $('pw-state').textContent = st.password.set ? 'Mot de passe défini.' : 'Aucun mot de passe.';
@@ -1288,6 +1309,9 @@ for (const name of ['openai', 'anthropic']) {
   $(name + '-clear').onclick = () => saveSetting({ [name + 'Key']: '' }, 'Clé retirée.');
   $(name + '-model-form').onsubmit = (e) => { e.preventDefault(); saveSetting({ [name + 'Model']: $(name + '-model').value.trim() }, 'Modèle enregistré.'); };
 }
+$('agent-leads').onchange = () => saveSetting({ agentLeads: $('agent-leads').checked ? '1' : '0' }, $('agent-leads').checked ? 'Réponse approfondie conduite par l’agent.' : 'Réponse approfondie habituelle.');
+$('threshold-form').onsubmit = (e) => { e.preventDefault(); saveSetting({ judgeThreshold: $('threshold').value.trim() }, 'Seuil du juge enregistré.'); };
+$('hourly-form').onsubmit = (e) => { e.preventDefault(); saveSetting({ guestHourly: $('hourly').value.trim() }, 'Quota des invités enregistré.'); };
 $('judge-model-form').onsubmit = (e) => { e.preventDefault(); saveSetting({ judgeModel: $('judge-model').value.trim() }, 'Modèle de décision enregistré.'); };
 $('servers-refresh').onclick = loadServers;
 $('hf-form').onsubmit = (e) => { e.preventDefault(); const v = $('hf').value.trim(); if (!v) return; $('hf').value = ''; saveSetting({ hfToken: v }, 'Jeton enregistré et transmis au juge : Aplomb se télécharge.'); };

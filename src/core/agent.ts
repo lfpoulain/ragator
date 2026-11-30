@@ -8,7 +8,7 @@ import { lireContexte } from './read-context.js';
 import { entrySource, groupSources, reference, type AnswerSource } from './sources.js';
 import { foldAccents } from '../norm/normalize.js';
 import { AGENT_FINAL_NOTE, AGENT_PART_NOTE, AGENT_PLAN_PROMPT, AGENT_PLAN_SCHEMA, AGENT_PROMPT, agentSchema, parseAgentPlan, parseAgentTurn, type AgentPhrase } from '../prompts/agent.js';
-import { getConfig } from '../config.js';
+import { agentLeadsSetting, getConfig } from '../config.js';
 import { llmFromConfig } from '../providers/llm.js';
 import { formatTimestamp } from '../windows/format.js';
 
@@ -293,9 +293,9 @@ export async function repondreAgent(pool: Pool, input: AnswerInput, options: Ans
   return approfondir(pool, await repondre(pool, { ...input, mode: 'détaillé' }, options), input, options);
 }
 
-/** L'agent part-il de la question (il choisit les circuits) ou de la réponse habituelle ? Essai : `RAGATOR_AGENT_PLAN=1`. */
+/** L'agent part-il de la question (il choisit les circuits) ou de la réponse habituelle ? Réglage de l’interface (Réglages → Comportement), désactivé par défaut. */
 function agentLeads(options: AnswerOptions): boolean {
-  return options.agentLeads ?? process.env.RAGATOR_AGENT_PLAN === '1';
+  return options.agentLeads ?? agentLeadsSetting();
 }
 
 /**
