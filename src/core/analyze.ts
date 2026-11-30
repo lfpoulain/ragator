@@ -28,6 +28,8 @@ export interface RequiredTerm {
   forms: string[];
   /** Tournures où une forme ne désigne pas la cible : le nom d'un outil (« fer à souder » n'est pas du fer soudé). */
   except?: string[];
+  /** Catégorie : la cible est une consigne pour le juge et le rédacteur, pas un mot à retrouver. */
+  semantic?: boolean;
 }
 
 export interface QuestionAnalysis {
@@ -194,6 +196,14 @@ export async function analyzeQuestion(
   const withGesture = (groups: RequiredTerm[][]): RequiredTerm[][] => groups.map((group) =>
     gestureForms.length && group.every((t) => namedAfterGesture(t.forms[0]!))
       ? group.map((t) => ({ ...t, forms: [...new Set([...t.forms, ...gestureForms])] })) : group);
+  // Une cible qui est une catégorie (« métal », « matériaux de récupération ») ne se retrouve pas mot à mot :
+  // la liste de ses membres change d'un appel à l'autre, et l'exiger écartait au hasard les bonnes vidéos
+  // (mesuré : 8 à 35 vidéos attendues citées sur 41 selon la liste). Avec un geste précis, elle reste une
+  // consigne pour le rédacteur (« souder du métal » n'est pas souder un circuit) ; sans geste, la question la
+  // porte déjà, et le juge comme le rédacteur la lisent.
+  const isCategory = (t: RequiredTerm) => equivalentsOf(normalized(t.term)).length > 0;
+  const categoryTargets = (groups: RequiredTerm[][]): RequiredTerm[][] => groups.flatMap((group) =>
+    !group.some(isCategory) ? [group] : gesture ? [group.map((t) => ({ ...t, semantic: true }))] : []);
   const targetable = general && action && !order;
   const actionTargets = targetable ? analysis.ciblesGeste.slice(0, MAX_REQUIRED).map((group) =>
     group.slice(0, MAX_REQUIRED).map((term) => ({ term, form: normalized(term) }))
@@ -238,7 +248,7 @@ export async function analyzeQuestion(
     source: 'llm',
     note: notes.length > 0 ? notes.join(' ; ') : null,
     required,
-    actionTargets: targetable ? withGesture(coordinatedTargets(question, actionTargets)) : [],
+    actionTargets: targetable ? categoryTargets(withGesture(coordinatedTargets(question, actionTargets))) : [],
     gesture,
     subject: subject && inCorpus(subject.forms[0]!, words) ? subject : null,
     series,

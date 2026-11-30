@@ -24,12 +24,13 @@ const DEFAULT_PARALLEL = 16;
 
 /**
  * Jugement par vagues : les 150 vidéos les mieux classées d'abord, puis 100 de
- * plus tant que la vague précédente en a gardé au moins 25 %. Un sujet étroit
+ * plus tant que la vague précédente en a gardé au moins 10 % (à 25 %, des vidéos attendues restaient
+ * non jugées au-delà de la 150e ; le juge ne coûte presque rien). Un sujet étroit
  * s'arrête à la première vague (même coût qu'avec un plafond fixe) ; un sujet
  * large (imprimante 3D, visseuse : 200 à 300 vidéos candidates) va chercher
  * les vidéos pertinentes au-delà des 150 premières.
  */
-const JUDGE_WAVES = { first: 150, next: 100, minYield: 0.25 } as const;
+const JUDGE_WAVES = { first: 150, next: 100, minYield: 0.1 } as const;
 
 /**
  * Juge des vidéos classées par vagues (`JUDGE_WAVES`) : s'arrête dès qu'une

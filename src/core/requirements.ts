@@ -87,6 +87,7 @@ export function coordinatedTargets(question: string, groups: RequiredTerm[][]): 
 export function missingRequiredGroups(groups: RequiredTerm[][], norm: string): RequiredTerm[][] {
   const padded = ` ${norm} `;
   return groups.filter((group) => !group.some((term) => {
+    if (term.semantic) return true;
     // Les tournures exclues sont retirées avant de chercher les formes de ce terme.
     const text = term.except?.length ? term.except.reduce((t, phrase) => t.split(` ${phrase} `).join(' | '), padded) : padded;
     return term.forms.some((form) => text.includes(` ${form} `));

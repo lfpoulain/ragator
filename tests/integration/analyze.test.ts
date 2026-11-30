@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { ingestPaths } from '../../src/core/ingest.js';
 import { analyzeQuestion } from '../../src/core/analyze.js';
 import { repondre } from '../../src/core/answer.js';
+import { mentionsActionTargets } from '../../src/core/requirements.js';
 import { closePool } from '../../src/db/pool.js';
 import type { LlmClient } from '../../src/providers/llm.js';
 import { dbAvailable, fakeLlm, FIXTURES_DIR, getTestPool, resetDatabase, setupDatabase } from './helpers.js';
@@ -111,6 +112,24 @@ function analyst(analysis: Record<string, unknown>): LlmClient & { calls: number
     expect(repeated.actionTargets[0]?.[0]?.term).toBe('bois');
     const particular = await analyzeQuestion(pool, 'Quand tournent-ils du bois pour le pied de lampe ?', model);
     expect(particular.routed).toMatchObject({ route: 'chercher', general: false });
+  });
+
+  it('une cible qui est une catégorie ne s’exige pas mot à mot : consigne avec un geste précis, rien sans geste', async () => {
+    const category = { route: 'chercher', generale: true, action: true, ciblesGeste: [['module']], equivalents: [{ mot: 'module', formes: ['peltier', 'relais'] }] };
+    // Sans geste précis (« utiliser »), la question porte déjà la catégorie : aucune cible à retrouver.
+    const used = await analyzeQuestion(pool, 'Quand utilisent-ils un module ?', analyst(category));
+    expect(used.actionTargets).toEqual([]);
+    // Avec un geste précis, la cible reste une consigne pour le rédacteur, sans contrôle lexical.
+    const soldered = await analyzeQuestion(pool, 'Quand soudent-ils un module ?', analyst({ ...category,
+      geste: { infinitifs: ['souder'], formes: ['soudent'], participes: ['soudé'], noms: ['soudure'] } }));
+    expect(soldered.actionTargets).toHaveLength(1);
+    expect(soldered.actionTargets[0]?.[0]).toMatchObject({ term: 'module', semantic: true });
+    expect(mentionsActionTargets(soldered.actionTargets, ['Ils soudent un circuit.'])).toBe(true);
+    // Un mot précis, sans équivalents, reste exigé.
+    const precise = await analyzeQuestion(pool, 'Quand soudent-ils un module ?', analyst({ ...category, equivalents: [],
+      geste: { infinitifs: ['souder'], formes: ['soudent'], participes: ['soudé'], noms: ['soudure'] } }));
+    expect(mentionsActionTargets(precise.actionTargets, ['Ils soudent un circuit.'])).toBe(false);
+    expect(mentionsActionTargets(precise.actionTargets, ['Ils soudent le module.'])).toBe(true);
   });
 
   it('« quand parlent-ils de X » reste une question générale, jamais un décompte de mentions', async () => {

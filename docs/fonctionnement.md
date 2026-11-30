@@ -244,11 +244,15 @@ doit repérer 40 vidéos dans un long contexte en oublie. D'où trois temps :
    définition et des exemples du oui et du non ; l'état (`question`,
    `video_title`, `excerpts`) reste en français. Il juge **par vagues** : les 150 vidéos les mieux
    classées, puis 100 de plus tant que la vague précédente en a gardé au moins
-   25 %. Un sujet étroit s'arrête vite ; un sujet large va chercher des vidéos pertinentes bien
+   10 %. Un sujet étroit s'arrête vite ; un sujet large va chercher des vidéos pertinentes bien
    au-delà des 150 premières. Les
    vidéos au-dessus de `JUDGE_THRESHOLD` (0,3) sont gardées, **par probabilité
    décroissante**. Prise au mot : « quand utilisent-ils X » exige qu'ils
    l'utilisent dans la vidéo, en parler ne suffit pas.
+   Quand la question nomme la cible d'un geste (« souder du laiton »), une vidéo doit la citer.
+   Une cible qui est une catégorie (« du métal », « des matériaux de récupération ») n'est jamais
+   exigée mot à mot : avec un geste précis elle reste une consigne donnée au rédacteur, sans geste
+   la question la porte déjà.
 3. **Luna rédige** une affirmation par vidéo retenue, par lots de 6 vidéos, 16
    lots à la fois. Il peut encore écarter une vidéo dont les extraits ne
    répondent pas (affirmation vide). Les vidéos retenues de justesse (probabilité
