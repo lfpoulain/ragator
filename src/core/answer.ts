@@ -15,8 +15,8 @@ import { chercherPlan } from './search-plans.js';
 import { chercherInfosVideo } from './video-info.js';
 import { expandQuery, type ExpansionResult } from './expansion.js';
 import { extractParsedCitations, renderClaims, validateClaims, type AnswerMode, type Claim } from './citations.js';
-import { answerCredits, creditQuestion } from './credits.js';
 import { chercherDescriptions } from './description-search.js';
+import { listFromDescriptions, type DescriptionList } from './description-list.js';
 import { answerExhaustive } from './exhaustive.js';
 import { answerByVideo, retrievedClues } from './general.js';
 import { ACTION_SYSTEM_PROMPT, SPECULATIVE_SYSTEM_PROMPT, actionNeighborhood, assessAction, corroboratedAlternative, uncertainAction } from './action-proof.js';
@@ -134,8 +134,6 @@ export interface AnswerOptions {
   onProgress?: (progress: AnswerProgress) => void;
   /** Réponse approfondie : l'agent choisit lui-même les circuits à partir de la question. Défaut : `RAGATOR_AGENT_PLAN=1`. */
   agentLeads?: boolean;
-  /** `false` : les crédits ne court-circuitent pas la recherche (mesure de la voie des descriptions). */
-  credits?: boolean;
 }
 
 /**
@@ -611,7 +609,40 @@ export function repondre(pool: Pool, input: AnswerInput, options: AnswerOptions 
   return answerQuestion(pool, input, options);
 }
 
+/** Recherche lancée en marge de la réponse, jointe à la fin si elle aboutit. */
+interface SideWork {
+  descriptions?: Promise<DescriptionList | null>;
+}
+
 async function answerQuestion(pool: Pool, input: AnswerInput, options: AnswerOptions, otherEpisodes?: string[]): Promise<AnswerResult> {
+  const began = Date.now();
+  const side: SideWork = {};
+  const result = await answerRouted(pool, input, options, otherEpisodes, side);
+  const list = side.descriptions ? await side.descriptions : null;
+  if (!list) return result;
+  // La liste des descriptions s'ajoute à la réponse. Elle la remplace quand celle-ci n'établit rien : un
+  // refus, ou seulement des pistes non vérifiées.
+  const unsettled = result.refused || (result.claims.length > 0 && result.claims.every((c) => c.missing));
+  if (unsettled) {
+    return {
+      ...result, answer: list.answer, refused: false, claims: [], sources: list.sources,
+      citedSourceIds: list.sources.map((s) => s.sourceId), consideredVideoIds: [...new Set([...result.consideredVideoIds, ...list.videoIds])],
+      timings: { ...result.timings, totalMs: Date.now() - began },
+    };
+  }
+  const known = new Set(result.sources.map((s) => s.sourceId));
+  const added = list.sources.filter((s) => !known.has(s.sourceId));
+  return {
+    ...result,
+    answer: `${result.answer}\n\n${list.answer}`,
+    sources: [...result.sources, ...added],
+    citedSourceIds: [...result.citedSourceIds, ...added.map((s) => s.sourceId)],
+    consideredVideoIds: [...new Set([...result.consideredVideoIds, ...list.videoIds])],
+    timings: { ...result.timings, totalMs: Date.now() - began },
+  };
+}
+
+async function answerRouted(pool: Pool, input: AnswerInput, options: AnswerOptions, otherEpisodes: string[] | undefined, side: SideWork): Promise<AnswerResult> {
   const startedAt = Date.now();
   const mode = input.mode ?? 'détaillé';
   const llm = mode === 'extractif' ? null : options.llm !== undefined ? options.llm : llmFromConfig(pool);
@@ -639,7 +670,7 @@ async function answerQuestion(pool: Pool, input: AnswerInput, options: AnswerOpt
   const rules = classify(question);
   const speculative =
     !otherEpisodes && !followUp.clarify && analyzer && llm && (getConfig().llm?.speculate ?? false) &&
-    rules.route === 'chercher' && !rules.general && !rules.order && creditQuestion(question) === null;
+    rules.route === 'chercher' && !rules.general && !rules.order;
   const speculation = speculative
     ? speculatePrecise(
         pool,
@@ -687,12 +718,6 @@ async function answerQuestion(pool: Pool, input: AnswerInput, options: AnswerOpt
       : null,
   };
 
-  // Qui a monté, cadré, mixé… : crédits des descriptions, lus par le code (ni paroles ni plans ne le disent).
-  // Avant « clarifier » : les règles n'y voient aucun terme à compter.
-  const credit = followUp.clarify || otherEpisodes || options.credits === false ? null : creditQuestion(question);
-  if (credit) {
-    return answerCredits(pool, question, credit, { videoId: routed.videoId ?? null, videoIds: routed.videoIds ?? null, collection: routed.collection ?? null }, base, startedAt);
-  }
   if (routed.route === 'clarifier') {
     return {
       ...base,
@@ -715,6 +740,15 @@ async function answerQuestion(pool: Pool, input: AnswerInput, options: AnswerOpt
       indexVersion: '',
       timings: { searchMs: 0, llmMs: 0, totalMs: Date.now() - startedAt },
     };
+  }
+  // Question qui attend des vidéos : les lignes de description qui y répondent, listées par le code.
+  if (llm && !followUp.clarify && !otherEpisodes && (routed.route === 'lister' || (routed.route === 'chercher' && routed.general && !routed.order))) {
+    side.descriptions = listFromDescriptions(pool, llm, question, {
+      collection: routed.collection ?? undefined,
+      videoIds: routed.videoIds ?? (routed.videoId ? [routed.videoId] : undefined),
+      embedder: options.embedder === undefined ? embeddingFromConfig(pool) : options.embedder,
+      corpus,
+    }).catch(() => null);
   }
   if (routed.route === 'lister' && routed.term !== null) {
     return answerExhaustive(pool, { ...routed, term: routed.term }, base, startedAt);

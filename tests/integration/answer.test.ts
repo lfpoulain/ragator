@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DESCRIPTION_LIST_PROMPT } from '../../src/core/description-list.js';
 import type { Pool } from 'pg';
 import { ingestPaths } from '../../src/core/ingest.js';
 import { repondre, type AnswerInput } from '../../src/core/answer.js';
@@ -186,7 +187,9 @@ function failingLlm(): LlmClient {
       async available() {
         return true;
       },
-      async chat(_system, user, options) {
+      async chat(system, user, options) {
+        // La liste tirée des descriptions est un appel à part de la rédaction.
+        if (system === DESCRIPTION_LIST_PROMPT) return '{"lignes":[]}';
         prompts.push(user);
         schemas.push(options?.jsonSchema);
         const videos = user.split('<video id="').slice(1).map((block) => {

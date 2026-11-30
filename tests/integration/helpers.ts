@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { DESCRIPTION_LIST_PROMPT } from '../../src/core/description-list.js';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { Pool } from 'pg';
@@ -146,7 +147,9 @@ export function fakeLlm(content: string | (() => string)): LlmClient & { calls: 
   const client = {
     model: 'llm-simule',
     calls: 0,
-    async chat() {
+    async chat(system?: string) {
+      // La liste tirée des descriptions est un appel à part : il ne retient aucune ligne et ne compte pas ici.
+      if (system === DESCRIPTION_LIST_PROMPT) return '{"lignes":[]}';
       client.calls += 1;
       return typeof content === 'function' ? content() : content;
     },

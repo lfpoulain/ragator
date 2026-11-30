@@ -24,7 +24,7 @@ export interface DescriptionHit {
   section: string | null;
   urls: string[];
   /** Vidéos qui portent la même ligne, de la plus ancienne à la plus récente. */
-  videos: Array<{ videoId: string; publishedAt: string | null }>;
+  videos: Array<{ sourceId: string; videoId: string; title: string; publishedAt: string | null }>;
   score: number;
   /** Part des mots de la question retrouvés dans la ligne, pondérée par leur rareté (0 à 1). */
   coverage: number;
@@ -142,7 +142,7 @@ export function searchDescriptionIndex(
     const latest = blocks.at(-1)!;
     hits.push({
       ...latest, text: candidate.text, section: candidate.section, urls: candidate.urls,
-      videos: blocks.map((b) => ({ videoId: b.videoId, publishedAt: b.publishedAt })),
+      videos: blocks,
       score, coverage: mass > 0 ? found / mass : 0, hash: candidate.hash,
     });
   }

@@ -52,7 +52,7 @@ flowchart TD
 | [Première / dernière mention](#6-première--dernière-mention) | « La première mention du PLA » | aucun | ~2 s |
 | [Plans visuels](#7-plans-visuels) | « À quel moment voit-on un tournevis ? » | LLM | — |
 | [Descriptions YouTube](#8-descriptions-youtube) | « Le lien du firmware de la caméra » | LLM | — |
-| [Crédits](#8-bis-crédits) | « Quand Alice Martin a monté la vidéo ? » | aucun | — |
+| [Liste des descriptions](#8-bis-liste-tirée-des-descriptions) | « Quelles vidéos Alice Martin a-t-elle montées ? » | LLM | — |
 | [Reformulation](#9-reformulation) | « Montre-moi un truc cool » | aucun | immédiat |
 
 Le temps de l'aiguillage est compris : l'analyse par LLM prend ~1 s.
@@ -271,6 +271,9 @@ d’occurrence confirmée, la réponse le précise.
 **Quand** : « toutes les vidéos où… », « combien de fois… », « dans combien de vidéos… »
 (`src/core/exhaustive.ts`, `src/core/list-videos.ts`).
 
+Le décompte lui-même est rendu par le code, sans LLM. Si des lignes de description ressemblent à la
+question, un appel au LLM y cherche en parallèle une liste à joindre (chemin 8 bis).
+
 1. **Résolution du terme** vers une forme réellement présente dans l'index, avec ses autres écritures
    relevées dans le corpus (« home assistant » ↔ `homeassistant`, `spacingVariants` dans `src/core/resolve.ts`). S'il est absent, la forme la plus proche est
    proposée et signalée.
@@ -320,26 +323,26 @@ plus ancien d'entre eux n'est pas forcément la première mention.
 Ragator cherche dans les titres et les descriptions YouTube, puis rédige une réponse citée. Ces
 sources n'ont pas d'instant : la réponse renvoie à la vidéo, sans horodatage inventé.
 
-## 8 bis. Crédits
+## 8 bis. Liste tirée des descriptions
 
-**Quand** : qui a monté, cadré, mixé, écrit, animé, sous-titré une vidéo (« quand Alice Martin a
-monté la vidéo », « quelles vidéos Bruno Durand a-t-il cadrées », « qui sont les monteurs ? »)
-(`src/core/credits.ts`). Ni les paroles ni les plans ne le disent : ce sont les lignes de crédit des
-descriptions (« Montage : Alice Martin », « Animations 3D et montage additionnel : Bruno Durand »).
+**Quand** : une question qui attend des vidéos (question générale ou décompte) et dont la réponse est
+écrite dans les descriptions : « quelles vidéos Alice Martin a-t-elle montées ? », « les vidéos avec
+un fichier à télécharger » (`src/core/description-list.ts`). Elle s'ajoute à la réponse du chemin
+suivi ; elle la remplace si celui-ci refuse ou ne rend que des pistes non vérifiées.
 
-1. **Reconnaissance**, par les règles, avant tout le reste : un verbe ou un nom de métier, appliqué à
-   une vidéo (« monté la vidéo ») ou nommé (« le montage », « monteur »). « Ils ont monté la cuisine »
-   reste une recherche : dans une chaîne de bricolage, « monter » est d'abord un geste.
-2. **Lecture des crédits** : une ligne « Rôle : noms » dont l'intitulé commence par un métier
-   (« Caméra GH5 : lien » est du matériel, écarté).
-3. **Réponse construite par le code**, exhaustive :
-   - une personne nommée : toutes les vidéos où elle est créditée pour ce rôle, de la plus ancienne à la
-     plus récente, chacune avec sa ligne de crédit ;
-   - une vidéo ou une série visée : ses crédits ;
-   - sinon : le bilan des personnes créditées, avec leur nombre de vidéos et leurs années.
+Une ligne de description vaut pour toutes les vidéos qui la portent (« Montage : Alice Martin » figure
+dans deux cents descriptions). Aucun rôle ni intitulé n'est connu du code :
 
-**Garantie** : la liste est complète pour ce que disent les descriptions ; une vidéo sans ligne de
-crédit n'y figure pas.
+1. **Lignes candidates** : la recherche classée des descriptions (mots et vecteurs, voir le chemin 2),
+   avec des seuils plus larges et 30 lignes au plus.
+2. **Choix par le LLM**, en un appel : les lignes qui énoncent, telles quelles, ce que la question
+   demande. Une ligne voisine (autre personne, autre rôle, un chapitre qui reprend un mot) est écartée ;
+   une question sur ce qui est fait, dit ou montré dans la vidéo n'en retient aucune.
+3. **Liste construite par le code** : chaque vidéo des lignes retenues, de la plus ancienne à la plus
+   récente, avec sa ligne.
+
+**Garantie** : la liste est complète pour les lignes retenues ; une vidéo dont la description ne le dit
+pas n'y figure pas. Sans LLM, il n'y a pas de liste.
 
 ## 9. Reformulation
 

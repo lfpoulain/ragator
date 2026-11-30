@@ -50,7 +50,7 @@ interface Finding {
   label: string;
   refused: boolean;
   claims: Array<{ text: string; keys: string[]; flag: string | null }>;
-  /** Réponse rendue par le code (décompte, crédits) quand elle ne porte pas d'affirmations. */
+  /** Réponse rendue par le code (décompte, liste des descriptions) quand elle ne porte pas d'affirmations. */
   summary: string | null;
   keys: string[];
 }
