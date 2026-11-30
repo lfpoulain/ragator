@@ -18,7 +18,7 @@ import { extractParsedCitations, renderClaims, validateClaims, type AnswerMode, 
 import { answerCredits, creditQuestion } from './credits.js';
 import { answerExhaustive } from './exhaustive.js';
 import { answerByVideo, retrievedClues } from './general.js';
-import { ACTION_SYSTEM_PROMPT, SPECULATIVE_SYSTEM_PROMPT, actionNeighborhood, asksAboutAction, assessAction, corroboratedAlternative, uncertainAction } from './action-proof.js';
+import { ACTION_SYSTEM_PROMPT, SPECULATIVE_SYSTEM_PROMPT, actionNeighborhood, assessAction, corroboratedAlternative, uncertainAction } from './action-proof.js';
 import { chronologicalRequirements, reviewOccurrence, scanChronologically, type FirstTimeResult } from './first-time.js';
 import { corpusLine } from './collections.js';
 import { namedProjectVideos } from './projects.js';
@@ -51,7 +51,7 @@ export interface AnswerResult {
   /** Analyse de la question par LLM, quand elle a eu lieu : mots-clés gardés, repli ou écarts. */
   analysis: {
     source: 'llm' | 'règles';
-    action: boolean;
+    action: boolean | null;
     keywords: string[];
     note: string | null;
     /** Marques ou modèles imposés, et objet d'une « première / dernière fois » (parcours chronologique). */
@@ -775,7 +775,10 @@ async function answerQuestion(pool: Pool, input: AnswerInput, options: AnswerOpt
   if (!(await llm.available())) return extractive('LLM indisponible : réponse extractive');
 
   const llmStartedAt = started ? started.llmStartedAt : Date.now();
-  const action = (routed.route === 'chercher' || routed.route === 'plan') && !routed.general && (analysis?.action ?? asksAboutAction(question));
+  const focused = (routed.route === 'chercher' || routed.route === 'plan') && !routed.general;
+  const action = focused && analysis?.action === true;
+  // L'analyse n'a pas dit si la question porte sur un geste : le rédacteur en décide, avec la consigne de preuve.
+  const undecided = focused && (analysis?.action ?? null) === null;
   const writerFallback = (reason: string, extra: Partial<AnswerResult>): AnswerResult => {
     if (!action || !gathered.rankedIds) return extractive(reason, extra);
     const clues = retrievedClues(gathered.rankedIds, gathered.sources, routed.scope, analysis?.actionTargets ?? [], mode === 'court' ? 3 : 6, gestureOperation(analysis?.gesture));
@@ -833,13 +836,15 @@ async function answerQuestion(pool: Pool, input: AnswerInput, options: AnswerOpt
       progress({ étape: 'réponse' });
       const demonstration = observed && (routed.videoId || routed.videoIds?.length)
         ? await readDemonstration(llm, mode, question, gathered, aliases, corpus).catch(() => null) : null;
-      raw = demonstration ?? await ((!observed && started ? started.raw : null) ?? writeFocused(llm, mode, question, action || observed, gathered, aliases, corpus, observed));
+      raw = demonstration ?? await ((!observed && started ? started.raw : null) ?? writeFocused(llm, mode, question, action || observed || (undecided && 'conditional'), gathered, aliases, corpus, observed));
     }
   } catch (err) {
     return writerFallback(`erreur LLM : ${err instanceof Error ? err.message : String(err)}`, { model: llm.model });
   }
   let validated = validateClaims(raw, gathered.sources, mode, aliases.sourceOf, routed.general && routed.order !== null);
-  if (action || observed || (started?.raw && validated.refused && validated.claims.some((c) => c.preuve))) {
+  // Sans avis de l'analyse, une preuve recopiée sous chaque affirmation dit que le rédacteur a lu un geste.
+  const provenByWriter = undecided && validated.claims.length > 0 && validated.claims.every((c) => c.preuve);
+  if (action || observed || provenByWriter || (started?.raw && validated.refused && validated.claims.some((c) => c.preuve))) {
     const required = analysis?.required ?? [];
     const first = assessAction(validated, gathered.sources, mode, question, required, routed.scope);
     validated = first.validated;

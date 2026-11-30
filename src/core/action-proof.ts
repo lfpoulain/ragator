@@ -10,12 +10,6 @@ import { passagesForSpans } from './passages.js';
 import { missingRequiredGroups, requiredGroups } from './requirements.js';
 import { reference, type AnswerSource } from './sources.js';
 
-/** Repli si l'analyse sémantique manque. L'inversion sujet/verbe couvre des gestes inconnus du dictionnaire. */
-export function asksAboutAction(question: string): boolean {
-  if (/(?<!\p{L})(?:parl|mentionn|cit|évoqu|pens)(?:e|ent|é|er)(?!\p{L})/iu.test(question)) return false;
-  return /(?<!\p{L})(?:\p{L}+ent-(?:ils|elles)|les voit-on\s+\p{L}+(?:er|ir|re)|(?:utilis|employ|test|fabriqu|install|répar|découp|coll|soud|imprim|programm|branch|déball|assembl|perc|fix)(?:e|ent|er|ez|ée?s?|ait|aient|ant|ons)|construi(?:te?s?|sent|re|saient)|serv(?:ent|ir|is?)|emploient)(?!\p{L})/iu.test(question);
-}
-
 const ACTION_RULE = `
 Vérifie précisément la relation demandée. Identifie qui fait quoi, avec quel objet et à quel moment. Une marque sur un autre outil, un logo isolé, une annonce ou un projet futur ne prouvent pas l'action décrite. Vérifie si la question suppose à tort un objet, une marque ou un geste accompli. Si un passage montre l'objet effectivement employé à la place de celui supposé, décris ce fait et corrige la prémisse. Si le geste est un souhait, une blague ou un projet, cite ensemble la ligne qui établit ce statut et celle qui nomme le geste. Ce sont des réponses établies : "refus" false, même si personne ne dit explicitement « cela n'est jamais arrivé ». Limite la correction au projet ou à la scène attestée. Le champ "correction" recopie la valeur réelle qui figure à la fois dans les lignes citées et dans ta réponse (marque, modèle, autre détail rectifié) ; sinon écris "". Cite la ligne qui montre le résultat fini quand la question demande ce qu'ils font finalement.
 Trois sorties possibles :

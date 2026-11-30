@@ -6,7 +6,6 @@ import type { LlmClient } from '../providers/llm.js';
 import { ANALYZE_SCHEMA, ANALYZE_SYSTEM_PROMPT, parseAnalysis } from '../prompts/analyze.js';
 import { classify, type RoutedQuery } from './classify.js';
 import { decideRoute, type RouteProposal } from './route.js';
-import { asksAboutAction } from './action-proof.js';
 import { lexique, resolveTerm } from './resolve.js';
 import { findSeries, withoutSeries, type Series } from './series.js';
 import { mentionsProject } from './projects.js';
@@ -36,8 +35,9 @@ export interface QuestionAnalysis {
   projects: string[];
   observed: boolean;
   routed: RoutedQuery;
-  /** L'information demandée exige de vérifier une action ou son lien avec un objet. */
-  action: boolean;
+  /** L'information demandée exige de vérifier une action ou son lien avec un objet. `null` : l'analyse ne l'a
+   * pas dit (panne, champ absent) ; le rédacteur en décide alors lui-même. */
+  action: boolean | null;
   /** Mots-clés proposés par le LLM et présents dans le corpus. */
   keywords: string[];
   /** Extrait hypothétique (HyDE), encodé pour la recherche sémantique ; jamais une preuve. */
@@ -115,9 +115,8 @@ export async function analyzeQuestion(
 ): Promise<QuestionAnalysis> {
   const rules = classify(question);
   const fallback = (note: string | null): QuestionAnalysis => {
-    const action = asksAboutAction(question);
-    return { routed: rules, action, projects: [], observed: false, keywords: [], hypothetical: null, source: 'règles', note, required: [],
-      actionTargets: rules.general && action && !rules.order ? coordinatedTargets(question, []) : [], gesture: null, subject: null, series: null };
+    return { routed: rules, action: null, projects: [], observed: false, keywords: [], hypothetical: null, source: 'règles', note, required: [],
+      actionTargets: [], gesture: null, subject: null, series: null };
   };
   if (!llm) return fallback(null);
 
@@ -167,7 +166,7 @@ export async function analyzeQuestion(
   if (dropped.length > 0) notes.push(`mots-clés absents du corpus écartés : ${dropped.join(', ')}`);
 
   const required = await resolveRequired(pool, analysis.exigences, corpusVersion, notes, collection);
-  const action = analysis.action ?? asksAboutAction(question);
+  const action = analysis.action;
   const g = analysis.geste;
   const questionWords = ` ${normalized(question)} `;
   // Le modèle propose volontiers un geste pour un verbe général, ou en imagine un que la question ne nomme pas.
@@ -206,7 +205,7 @@ export async function analyzeQuestion(
   const isCategory = (t: RequiredTerm) => equivalentsOf(normalized(t.term)).length > 0;
   const categoryTargets = (groups: RequiredTerm[][]): RequiredTerm[][] => groups.flatMap((group) =>
     !group.some(isCategory) ? [group] : gesture ? [group.map((t) => ({ ...t, semantic: true }))] : []);
-  const targetable = general && action && !order;
+  const targetable = general && action === true && !order;
   const actionTargets = targetable ? analysis.ciblesGeste.slice(0, MAX_REQUIRED).map((group) =>
     group.slice(0, MAX_REQUIRED).map((term) => ({ term, form: normalized(term) }))
       .filter(({ form }) => form.length > 1 && !STOPWORDS.has(form) && questionWords.includes(` ${form} `))

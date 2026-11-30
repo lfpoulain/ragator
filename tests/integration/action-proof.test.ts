@@ -100,7 +100,9 @@ function quoted(user: string, proof: string, claim: string, refuse: boolean): st
   });
 
   it('une rédaction hors format sur un geste précis conserve la ligne classée comme piste horodatée', async () => {
-    const { result } = await ask(() => '{"refus":false,"claims":[', 'Comment ont-ils installé la batterie dans la vidéo Gu8bnHQaG5s ?');
+    const { result } = await ask(() => '{"refus":false,"claims":[', 'Comment ont-ils installé la batterie dans la vidéo Gu8bnHQaG5s ?',
+      // C'est l'analyse qui dit qu'un geste est demandé : le code ne reconnaît aucun verbe.
+      { model: 'analyste simulé', available: async () => true, chat: async () => JSON.stringify({ route: 'chercher', generale: false, action: true }) });
     expect(result.degradedReason).toContain('hors du format');
     expect(result.claims).toHaveLength(1);
     const source = result.sources[0]!;
