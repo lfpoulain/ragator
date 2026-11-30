@@ -42,6 +42,9 @@ describe('routage déterministe', () => {
       'quel est le lien du firmware de la glacière ?',
       'on a mis un fichier 3D quelque part ?',
       'où acheter le module Peltier ?',
+      // Aucun nom de format ni de site : un autre domaine pose les mêmes demandes.
+      'Où télécharger la partition du morceau ?',
+      'La recette est-elle en description ?',
     ]) {
       expect(classify(question).route).toBe('infos');
     }

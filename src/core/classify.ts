@@ -101,15 +101,13 @@ const VISUAL_PATTERNS = [
 
 const SPEECH_PATTERNS = [/\bon parle\b/i, /\bil parle\b/i, /\bparlent\b/i, /\bdit\b/i, /\bprononc/i, /[àa] l['’]oral\b/i];
 
+// Ce qu'une description de vidéo contient, quel que soit le sujet de la chaîne : des liens, des fichiers à
+// récupérer, de quoi acheter. Aucun nom de format, de site ou de produit.
 const INFOS_PATTERNS = [
-  /\blien\b/i,
-  /fichier 3d/i,
-  /\bstl\b/i,
-  /github/i,
-  /référence en description/i,
-  /description de la vidéo/i,
-  /où acheter/i,
-  /on a mis un fichier/i,
+  /(?<!\p{L})(?:liens?|url|adresse (?:web|du site))(?!\p{L})/iu,
+  /(?<!\p{L})(?:en|dans la|dans les|la|les) descriptions?(?!\p{L})/iu,
+  /(?<!\p{L})où (?:acheter|commander|télécharger|trouver|se procurer|récupérer)(?!\p{L})/iu,
+  /(?<!\p{L})(?:fichiers?|télécharg\p{L}*)(?!\p{L})/iu,
 ];
 
 const QUOTED = /«\s*(.+?)\s*»|"([^"]+)"/g;
