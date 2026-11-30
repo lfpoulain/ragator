@@ -9,23 +9,26 @@
 <style>
 :root {
   --bg: #f5f4f0; --panel: #ffffff; --panel-2: #fbfaf7; --text: #1b1b1d; --muted: #6b6a70; --line: #e4e1da; --line-2: #d6d2c8;
-  --accent: #d2452f; --accent-2: #b8391f; --accent-soft: #fbe8e3; --ok: #1f8a4c; --ok-soft: #e3f4ea; --warn: #9a6a12; --warn-soft: #fbf2df;
+  --accent: #d2452f; --accent-2: #b8391f; --accent-soft: #fbe8e3; --accent-ink: #a8321d; --on-accent: #ffffff;
+  --ok: #17703c; --ok-soft: #e3f4ea; --warn: #805608; --warn-soft: #fbf2df;
   --err: #b42318; --err-soft: #fde9e7; --chip: #efede7; --shadow: 0 1px 2px rgba(20, 18, 12, .06), 0 4px 16px rgba(20, 18, 12, .05);
   --radius: 14px; --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #121214; --panel: #1b1b1f; --panel-2: #202025; --text: #ececef; --muted: #9c9ca5; --line: #2c2c32; --line-2: #3a3a42;
-    --accent: #ff7a5f; --accent-2: #ff9a85; --accent-soft: #3a2019; --ok: #4cc27f; --ok-soft: #173424; --warn: #e6b04f; --warn-soft: #33281a;
+    --accent: #ff7a5f; --accent-2: #ff9a85; --accent-soft: #3a2019; --accent-ink: #ff8a72; --on-accent: #2a0f08; --ok: #4cc27f; --ok-soft: #173424; --warn: #e6b04f; --warn-soft: #33281a;
     --err: #ff8a7a; --err-soft: #3a1c19; --chip: #28282e; --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25);
   }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15.5px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; }
-a { color: var(--accent); }
+a { color: var(--accent-ink); }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3 { text-wrap: balance; }
+::placeholder { color: var(--muted); opacity: .85; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 kbd { font: 11px var(--mono); border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
 
@@ -43,12 +46,20 @@ nav a.on { background: var(--panel); color: var(--text); box-shadow: var(--shado
 .who { display: none; align-items: center; gap: 10px; flex-shrink: 0; font-size: 13.5px; color: var(--muted); min-width: 0; }
 [data-guest] .who { display: flex; }
 .who b { display: inline-flex; align-items: center; gap: 7px; font-weight: 500; color: var(--text); background: var(--chip); border-radius: 999px; padding: 4px 12px 4px 5px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.who b::before { content: attr(data-initial); flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; display: grid; place-items: center; text-transform: uppercase; }
+.who b::before { content: attr(data-initial); flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; display: grid; place-items: center; text-transform: uppercase; }
 .who a { color: var(--muted); text-decoration: none; white-space: nowrap; }
 .who a:hover { color: var(--accent); }
 @media (max-width: 460px) { .who b { max-width: 120px; } }
 
-main { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 24px 20px 32px; }
+/* Écran étroit : le nom sur une ligne, les onglets sur toute la largeur en dessous. */
+@media (max-width: 560px) {
+  header { position: static; }
+  .bar { flex-wrap: wrap; gap: 8px 10px; }
+  nav { width: 100%; }
+  nav a { flex: 1; text-align: center; padding: 8px 6px; }
+}
+
+main { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 24px 20px 32px; display: flex; flex-direction: column; }
 .view[hidden] { display: none; }
 
 /* Recherche : accueil */
@@ -56,10 +67,12 @@ main { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 24px 20
 .hero h1 { font-size: 32px; letter-spacing: -.02em; margin: 0 0 8px; }
 .hero p { color: var(--muted); margin: 0; }
 .examples { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
-.examples button { display: inline-flex; align-items: baseline; gap: 8px; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 6px 14px; cursor: pointer; font-size: 14px; color: var(--text); text-align: left; }
-.examples button small { font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
+.examples button { display: inline-flex; align-items: baseline; gap: 8px; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 7px 14px; cursor: pointer; font-size: 14px; color: var(--text); text-align: left; }
+.examples button small { font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
 .examples button:hover { border-color: var(--accent); }
-.examples button:hover small { color: var(--accent); }
+.examples button:hover small { color: var(--accent-ink); }
+.modehint { margin: 8px 4px 0; text-align: center; min-height: 1.6em; }
+#search.started .modehint { display: none; }
 
 /* Zone de saisie : dans l'accueil, puis ancrée en bas de l'écran une fois le fil commencé. */
 .composer { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 8px 8px 8px 12px; display: flex; flex-direction: column; gap: 6px; }
@@ -68,6 +81,7 @@ main { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 24px 20
 .composer .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .seg { display: inline-flex; background: var(--chip); border-radius: 10px; padding: 3px; }
 .seg label { cursor: pointer; }
+.seg i { font-style: normal; }
 .seg input { position: absolute; opacity: 0; pointer-events: none; }
 .seg span { display: block; padding: 3px 11px; border-radius: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .seg input:checked + span { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
@@ -75,30 +89,42 @@ main { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 24px 20
 .spacer { flex: 1; }
 .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 7px 14px; cursor: pointer; font-weight: 500; white-space: nowrap; }
 .btn:hover { border-color: var(--line-2); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn.primary:hover { background: var(--accent-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-2); border-color: var(--accent-2); }
 .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
 .btn.ghost:hover { color: var(--text); background: var(--chip); }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .hint { color: var(--muted); font-size: 12.5px; }
 .chan select { background: var(--chip); border: 0; border-radius: 10px; padding: 5px 10px; font-size: 13px; color: var(--text); max-width: 220px; }
 .kbd-hint { white-space: nowrap; }
-#reset .short { display: none; }
+#reset .short, #send .short { display: none; }
+/* Écran étroit : la question et son bouton sur une rangée, la forme de la réponse en dessous. */
 @media (max-width: 560px) {
-  .composer .row .spacer { display: none; }
-  .seg span { padding: 3px 9px; font-size: 12.5px; }
-  .chan { flex: 1 1 140px; min-width: 0; }
-  .chan select { width: 100%; max-width: none; }
-  #reset { padding: 7px 11px; }
-  #reset .long { display: none; }
-  #reset .short { display: inline; }
+  .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px 8px; padding: 8px; }
+  .composer .row { display: contents; }
+  .composer .row .spacer, .kbd-hint { display: none; }
+  .composer textarea { order: 1; padding: 8px 6px 6px; }
+  #send { order: 2; padding: 9px 15px; font-size: 17px; line-height: 1.2; }
+  .seg { order: 3; grid-column: 1 / -1; overflow-x: auto; }
+  #search.started .composer .seg { grid-column: 1; }
+  #reset { order: 4; padding: 5px 11px; }
+  .chan { order: 5; grid-column: 1 / -1; min-width: 0; }
+  .chan select { width: 100%; max-width: none; padding: 8px 10px; }
+  .seg label { flex: 1; text-align: center; }
+  .seg span { padding: 5px 8px; font-size: 12.5px; }
+  #reset .long, #send .long, .seg .long { display: none; }
+  #reset .short, #send .short { display: inline; }
 }
 @media (hover: none) { .kbd-hint { display: none; } }
+@media (pointer: coarse) { .linkbtn { padding: 7px 0; } .seg span { padding-top: 6px; padding-bottom: 6px; } }
 #reset { display: none; }
 #search.started #reset { display: inline-block; }
 #search.started .kbd-hint { display: none; }
 #search.started .hero { display: none; }
 #search.started .examples { display: none; }
+/* Fil commencé : la saisie reste en bas de l'écran, même sous une réponse courte. */
+#search.started { flex: 1; display: flex; flex-direction: column; }
+#search.started #thread { flex: 1; }
 #search.started .dock { position: sticky; bottom: 0; padding: 14px 0 12px; background: linear-gradient(to bottom, transparent, var(--bg) 14px); }
 .dock { margin-top: 8px; }
 
@@ -107,7 +133,13 @@ main { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 24px 20
 .q { font-size: 19px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 4px; padding-left: 12px; border-left: 3px solid var(--accent); }
 .q small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px 20px; margin-top: 10px; }
-.answer p { margin: 0 0 10px; }
+.answer p { margin: 0 0 10px; max-width: 78ch; }
+.answer > :last-child { margin-bottom: 0; }
+/* Rien trouvé : dit comme tel, avec de quoi repartir. */
+.none { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.none strong { font-size: 16px; }
+.none p { margin: 0; max-width: 70ch; }
+.none .btn { margin-top: 8px; }
 .answer ul { margin: 0; padding-left: 20px; }
 .answer li { margin: 8px 0; }
 .answer li::marker { color: var(--accent); }
@@ -123,11 +155,12 @@ main { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 24px 20
 .trail li::before { content: "↳ "; color: var(--accent); }
 .unsure { margin-top: 14px; background: var(--warn-soft); border-radius: 12px; padding: 8px 14px 10px; }
 .unsure h4 { margin: 4px 0; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--warn); }
-a.cite { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; text-decoration: none; font-size: 12.5px; font-variant-numeric: tabular-nums; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 1px 9px; margin: 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: 1px; }
-a.cite:hover { background: var(--accent); color: #fff; }
+a.cite { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; text-decoration: none; font-size: 12.5px; font-variant-numeric: tabular-nums; background: var(--accent-soft); color: var(--accent-ink); border-radius: 999px; padding: 1px 9px; margin: 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: 1px; }
+a.cite:hover { background: var(--accent); color: var(--on-accent); }
 .warn { margin-top: 10px; font-size: 13px; color: var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 6px 10px; }
 .failed { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.failed .warn { margin: 0; flex: 1; }
+.failed .oops { flex: 1; min-width: 200px; font-size: 14px; color: var(--err); background: var(--err-soft); border-radius: 8px; padding: 8px 12px; }
+.failed .oops strong { display: block; }
 
 /* Une ligne par vidéo : vignette, titre, ce qu'elle dit, instants cités. */
 .answer ul.vlist { list-style: none; padding: 0; margin: 2px 0 0; }
@@ -140,12 +173,20 @@ a.cite:hover { background: var(--accent); color: #fff; }
 .vhead a { color: var(--text); font-weight: 600; text-decoration: none; line-height: 1.35; }
 .vhead a:hover { color: var(--accent); }
 .vhead small { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
-.vtext { font-size: 14.5px; }
+.vtext { font-size: 14.5px; max-width: 78ch; }
 .vtext .badge { vertical-align: 1px; }
 .linkbtn { border: 0; background: none; color: var(--muted); font-size: 12.5px; padding: 0; cursor: pointer; }
-.linkbtn:hover { color: var(--accent); }
+.linkbtn:hover { color: var(--accent-ink); }
 .vtools { margin-top: 2px; }
-@media (max-width: 560px) { .vrow { grid-template-columns: 96px minmax(0, 1fr); gap: 10px; } .vtext { font-size: 14px; } }
+/* Écran étroit : vignette et titre côte à côte, le texte sur toute la largeur en dessous. */
+@media (max-width: 560px) {
+  .vrow { grid-template-columns: 112px minmax(0, 1fr); gap: 6px 10px; padding: 10px 0; margin: 0; border-radius: 0; }
+  .vrow + .vrow { border-top: 1px solid var(--line); }
+  .vrow > div { display: contents; }
+  .vrow .vhead { align-self: center; margin: 0; font-size: 14.5px; }
+  .vrow .vtext, .vrow .vtools { grid-column: 1 / -1; }
+  .vtext { font-size: 14.5px; }
+}
 
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .meta span + span::before { content: "·"; margin: 0 8px; }
@@ -261,8 +302,6 @@ a.cite:hover { background: var(--accent); color: #fff; }
 }
 @media (max-width: 460px) {
   .bar { padding: 10px 16px; gap: 10px; } main { padding: 18px 16px 24px; }
-  .brand small { display: none; }
-  nav a { padding: 6px 12px; }
 }
 </style>
 </head>
@@ -291,21 +330,22 @@ a.cite:hover { background: var(--accent); color: #fff; }
     <div class="dock">
       <form id="ask" class="composer">
         <label for="question" class="sr">Question</label>
-        <textarea id="question" rows="1" placeholder="Ex. : quand utilisent-ils une imprimante 3D ?" required></textarea>
+        <textarea id="question" rows="1" placeholder="Posez votre question sur les vidéos…" required></textarea>
         <div class="row">
-          <div class="seg" role="radiogroup" aria-label="Forme de la réponse">
+          <div class="seg" role="radiogroup" aria-label="Forme de la réponse" aria-describedby="mode-hint">
             <label title="Ragator complète lui-même sa recherche (autres questions, relecture des scènes), puis rédige une réponse construite : liste, explication, oui ou non"><input type="radio" name="mode" value="approfondi" checked><span>Approfondie</span></label>
             <label title="Une seule recherche : une affirmation par passage, avec les instants cités"><input type="radio" name="mode" value="détaillé"><span>Directe</span></label>
             <label title="Réponse rédigée en quelques lignes"><input type="radio" name="mode" value="court"><span>Courte</span></label>
-            <label title="Ni analyse ni rédaction par un LLM : aiguillage par règles, extraits bruts"><input type="radio" name="mode" value="extractif"><span>Extraits, sans LLM</span></label>
+            <label title="Ni analyse ni rédaction par un LLM : aiguillage par règles, extraits bruts"><input type="radio" name="mode" value="extractif"><span>Extraits<i class="long">, sans LLM</i></span></label>
           </div>
           <label class="chan" id="chan-wrap" hidden><span class="sr">Chaîne</span><select id="collection"><option value="">Toutes les chaînes</option></select></label>
           <span class="spacer"></span>
           <span class="hint kbd-hint"><kbd>Entrée</kbd> envoyer · <kbd>Maj</kbd>+<kbd>Entrée</kbd> à la ligne</span>
           <button type="button" class="btn ghost" id="reset" title="Effacer le fil et repartir de zéro" aria-label="Nouveau fil"><span class="long">Nouveau fil</span><span class="short" aria-hidden="true">↺</span></button>
-          <button class="btn primary" id="send">Demander</button>
+          <button class="btn primary" id="send" aria-label="Demander"><span class="long">Demander</span><span class="short" aria-hidden="true">↑</span></button>
         </div>
       </form>
+      <p class="hint modehint" id="mode-hint"></p>
       <div class="examples" id="examples"></div>
     </div>
   </section>
@@ -564,19 +604,25 @@ window.addEventListener('hashchange', route);
 /*/admin*/
 
 /* ---------- Recherche ---------- */
-// Un exemple par chemin de recherche, pour montrer ce que l'outil sait faire.
-const EXAMPLES = [
-  ['Précise', 'Quelle colle utilisent-ils pour le bois ?'],
-  ['Générale', 'Quand utilisent-ils une imprimante 3D ?'],
-  ['Première fois', 'La première fois qu’ils utilisent une imprimante 3D résine'],
-  ['Décompte', 'Toutes les vidéos où on parle de Raspberry Pi'],
+// Une amorce par genre de question, pour montrer ce que l'outil sait faire sans rien supposer du sujet des vidéos :
+// elle remplit la zone de saisie, le sujet reste à écrire à la place de « … ».
+const STARTERS = [
+  ['Un point précis', 'Que disent les vidéos sur … ?'],
+  ['Un sujet', 'Dans quelles vidéos est-il question de … ?'],
+  ['La première fois', 'La première fois qu’il est question de …'],
+  ['Toutes les vidéos', 'Toutes les vidéos où on parle de …'],
 ];
 let history = [];
-if (!GUEST) for (const [kind, q] of EXAMPLES) {
-  const b = el('button'); b.type = 'button'; b.append(el('small', null, kind), q); b.onclick = () => ask(q); $('examples').append(b);
+if (!GUEST) for (const [kind, q] of STARTERS) {
+  const b = el('button'); b.type = 'button'; b.append(el('small', null, kind), q);
+  b.onclick = () => { const t = $('question'); t.value = q; grow(); t.focus(); const at = q.indexOf('…'); t.setSelectionRange(at, at + 1); };
+  $('examples').append(b);
 }
+// La forme choisie, expliquée sous la saisie (les infobulles ne se voient ni au doigt ni au clavier).
+const showMode = () => { const r = document.querySelector('input[name=mode]:checked'); $('mode-hint').textContent = r.closest('label').title; };
 try { const saved = localStorage.getItem('ragator-forme'); if (saved) document.querySelector('input[name=mode][value="' + saved + '"]')?.click(); } catch {}
-document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', () => { try { localStorage.setItem('ragator-forme', r.value); } catch {} }));
+document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', () => { showMode(); try { localStorage.setItem('ragator-forme', r.value); } catch {} }));
+showMode();
 
 // Références « [id @ mm:ss] » et liens bruts de la réponse.
 const REF = /\[([A-Za-z0-9_-]{11}(?::[tvd]\d{5})?)(?: @ ([\d:]+)[^\]]*)?\]|https?:\/\/\S+/g;
@@ -617,7 +663,8 @@ function linkify(text, byId, compact) {
     }
     const s = byId.get(m[1]);
     const name = s ? shorten(s.title, 34) : m[1].slice(0, 11);
-    const label = compact ? (m[2] || name) : name + (m[2] ? ' · ' + m[2] : '');
+    // Vidéo déjà nommée à côté : l'instant suffit ; sans instant, ce que la pastille ouvre.
+    const label = compact ? (m[2] || (/:d\d+$/.test(m[1]) ? 'description' : 'voir la vidéo')) : name + (m[2] ? ' · ' + m[2] : '');
     frag.append(citePill(s ? s.link : watch(m[1].slice(0, 11)), label, s ? s.title + (s.publishedAt ? ' (' + s.publishedAt + ')' : '') : ''));
   }
   frag.append(rich(text.slice(last)));
@@ -641,9 +688,17 @@ function parseAnswer(text) {
 // Ligne du décompte exact (src/core/exhaustive.ts) : date, titre, extraits, première mention.
 const COUNT = /^(.+?) — « (.+) » : (\d+) extrait\(s\) \((\d+) parole\(s\), (\d+) plan\(s\)\) — première mention à ([\d:]+)( — à relire)?\s*$/;
 
+// Puce nommée (« **nom** : … ») ; le nom est parfois le titre de la vidéo, recopié plus ou moins entier.
+const NAMED = /^\*\*(.+?)\*\*\s*:?\s*/;
+const bare = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const sameTitle = (a, b) => { a = bare(a.replace(/…$/, '')); b = bare(b); return Math.min(a.length, b.length) >= 8 ? b.startsWith(a) || a.startsWith(b) : a === b; };
+
 /** Une ligne par vidéo : vignette à l'instant cité, titre, puis ce que la vidéo en dit. */
 function videoRow(item, videoId, ctx) {
   const s = ctx.byVideo.get(videoId);
+  // Puce qui commence par le titre de sa vidéo en gras : le titre est déjà en tête de ligne.
+  const named = NAMED.exec(item.text);
+  if (named && s && sameTitle(named[1], s.title)) item = { ...item, text: item.text.slice(named[0].length) };
   const count = COUNT.exec(item.text);
   let first = item.urls[0] || null, said = null;
   if (!first) for (const m of item.text.matchAll(REF)) { if (!m[0].startsWith('http')) { first = ctx.byId.get(m[1])?.link || null; said = m[2] || null; if (first) break; } }
@@ -683,18 +738,23 @@ function plainItem(item, ctx, tag = 'li') {
 }
 /** Remplit une liste : en lignes de vidéos si chaque puce parle d'une seule vidéo, toutes différentes. */
 function fillList(ul, items, ctx, perItem = false) {
-  // Éléments nommés (« **nom** : … ») : la liste est celle des éléments, pas celle des vidéos.
-  if (items.every((item) => /^\*\*.+?\*\*/.test(item.text))) {
+  const ids = items.map((it) => { const set = videosIn(it.text, it.urls); return set.size === 1 ? [...set][0] : null; });
+  // Éléments nommés (« **nom** : … ») : la liste est celle des éléments, pas celle des vidéos,
+  // sauf si chaque élément est une vidéo nommée par son titre : c'est alors une liste de vidéos.
+  const titled = items.length >= 2 && new Set(ids).size === ids.length && items.every((item, i) => {
+    const name = NAMED.exec(item.text); const s = ids[i] && ctx.byVideo.get(ids[i]);
+    return name && s && sameTitle(name[1], s.title);
+  });
+  if (!titled && items.every((item) => NAMED.test(item.text))) {
     ul.classList.add('named');
     for (const item of items) {
-      const name = /^\*\*(.+?)\*\*\s*:?\s*/.exec(item.text);
+      const name = NAMED.exec(item.text);
       const li = el('li'); li.append(el('strong', null, name[1]), linkify(item.text.slice(name[0].length), ctx.byId, false));
       for (const u of item.urls) li.append(' ', urlPill(u));
       ul.append(li);
     }
     return;
   }
-  const ids = items.map((it) => { const set = videosIn(it.text, it.urls); return set.size === 1 ? [...set][0] : null; });
   const rows = perItem ? null : items.length >= 2 && ids.every(Boolean) && new Set(ids).size === ids.length;
   items.forEach((it, i) => {
     const asRow = perItem ? Boolean(ids[i]) : rows;
@@ -785,9 +845,22 @@ function renderAnswer(box, data) {
   box.textContent = '';
   const nearBox = el('div', 'nearby');
   const ctx = contextOf(data.sources, nearBox);
-  const answer = el('div', 'answer');
-  renderBlocks(answer, parseAnswer(data.answer), ctx);
-  box.append(answer);
+  if (data.refused && !data.sources.length) {
+    // Rien trouvé : ce n'est pas une réponse, et la suite dépend du lecteur.
+    const none = el('div', 'none');
+    none.append(el('strong', null, 'Rien trouvé dans les vidéos'), el('p', null, data.answer),
+      el('p', 'hint', 'Essayez d’autres mots ou une question plus large. Les extraits bruts montrent les passages les plus proches, sans les trier.'));
+    if (data.mode !== 'extractif') {
+      const raw = el('button', 'btn', 'Voir les extraits les plus proches'); raw.type = 'button';
+      raw.onclick = () => ask(data.question, 'extractif');
+      none.append(raw);
+    }
+    box.append(none);
+  } else {
+    const answer = el('div', 'answer');
+    renderBlocks(answer, parseAnswer(data.answer), ctx);
+    box.append(answer);
+  }
   if (data.degradedReason) box.append(el('div', 'warn', '⚠ ' + data.degradedReason));
   const rest = [...ctx.byVideo.values()].filter((s) => !ctx.rowVideos.has(s.videoId));
   if (data.route !== 'lister' || rest.length <= 60) renderSources(box, rest, nearBox);
@@ -860,18 +933,20 @@ function following(change) { const follow = atBottom(); change(); if (follow) wi
 
 const STEPS = { analyse: 'Analyse de la question…', recherche: 'Recherche dans les vidéos…', réponse: 'Rédaction de la réponse…', synthèse: 'Examen de ce qui a été trouvé…' };
 
-async function ask(question) {
+async function ask(question, mode = document.querySelector('input[name=mode]:checked').value) {
   $('search').classList.add('started');
   const turn = el('div', 'turn');
-  const q = el('div', 'q', question);
+  const q = el('h2', 'q', question);
   const box = el('div', 'card');
-  const loading = el('div', 'loading'); const dots = el('span', 'dots'); dots.append(el('i'), el('i'), el('i'));
-  const label = el('span', null, 'Recherche dans les vidéos…'); loading.append(dots, label); box.append(loading);
+  const loading = el('div', 'loading'); const dots = el('span', 'dots'); dots.setAttribute('aria-hidden', 'true'); dots.append(el('i'), el('i'), el('i'));
+  // L'étape est annoncée quand elle change ; le compteur de secondes ne l'est pas.
+  const label = el('span', null, 'Recherche dans les vidéos…'); const secs = el('span', 'hint'); secs.setAttribute('aria-hidden', 'true');
+  loading.append(dots, label, secs); box.append(loading);
   turn.append(q, box); $('thread').append(turn);
   turn.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const started = Date.now();
   let step = 'Recherche dans les vidéos…';
-  const tick = () => { label.textContent = step + ' ' + Math.round((Date.now() - started) / 1000) + ' s'; };
+  const tick = () => { if (label.textContent !== step) label.textContent = step; secs.textContent = Math.round((Date.now() - started) / 1000) + ' s'; };
   const timer = setInterval(tick, 1000);
   // Lignes déjà rédigées (questions générales), affichées avant la réponse finale qui les remplace, triée.
   const partial = el('div', 'answer partial');
@@ -895,7 +970,7 @@ async function ask(question) {
   };
   $('send').disabled = true;
   try {
-    const payload = { question, mode: document.querySelector('input[name=mode]:checked').value, history, collection: $('collection').value || undefined };
+    const payload = { question, mode, history, collection: $('collection').value || undefined };
     if (GUEST && !payload.collection) throw new Error('aucune collection autorisée');
     const data = (await askStream(payload, onProgress)) ?? (await api('/api/ask', payload));
     if (data.resolvedQuestion !== data.question) q.append(el('small', null, 'compris : ' + data.resolvedQuestion));
@@ -903,8 +978,10 @@ async function ask(question) {
     if (turn.isConnected) history = [...history, data.turn].slice(-5);
   } catch (err) {
     box.textContent = '';
-    const failed = el('div', 'failed'); failed.append(el('div', 'warn', 'Erreur : ' + err.message));
-    const retry = el('button', 'btn', 'Réessayer'); retry.type = 'button'; retry.onclick = () => { turn.remove(); ask(question); };
+    const failed = el('div', 'failed'); const oops = el('div', 'oops'); oops.setAttribute('role', 'alert');
+    oops.append(el('strong', null, 'La question n’a pas abouti'), err.message === 'Failed to fetch' ? 'Le serveur ne répond pas.' : err.message);
+    failed.append(oops);
+    const retry = el('button', 'btn', 'Réessayer'); retry.type = 'button'; retry.onclick = () => { turn.remove(); ask(question, mode); };
     failed.append(retry); box.append(failed);
   } finally {
     clearInterval(timer); $('send').disabled = false; $('question').focus();
@@ -1182,7 +1259,6 @@ async function refreshGuest() {
 }
 if (GUEST) {
   $('collection').replaceChildren();
-  $('question').placeholder = 'Posez votre question sur les vidéos…';
   refreshGuest();
   setInterval(refreshGuest, 15000);
 }
