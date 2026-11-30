@@ -69,14 +69,13 @@ const ORDINAL_PHRASE = new RegExp(
   'giu',
 );
 const ORDINAL_OBJECT =
-  /(?:mention\p{L}*|parl\p{L}*|évoqu\p{L}*|cit[ée]\p{L}*|vu|voit|apparition|occurrence|vidéo)\s+(?:(?:avec|de|du|des|sur|en|où\s+(?:on|ils|il)\s+\p{L}+(?:\s+(?:de|du|des))?)\s+|d['’]\s*)?(?:(?:les|le|la|une|un|des|du|de la)\s+|(?:de l['’]|l['’]|d['’])\s*)?(.+)$/iu;
+  /(?:mention\p{L}*|parl\p{L}*|évoqu\p{L}*|cit[ée]\p{L}*|vu|voit|apparition|occurrence|vidéo)(?:[-‑](?:t[-‑])?(?:ils?|elles?|on|nous|vous))?\s+(?:(?:avec|de|du|des|sur|en|où\s+(?:on|ils|il)\s+\p{L}+(?:\s+(?:de|du|des))?)\s+|d['’]\s*)?(?:(?:les|le|la|une|un|des|du|de la)\s+|(?:de l['’]|l['’]|d['’])\s*)?(.+)$/iu;
 
 /**
- * Verbes d'action : « la dernière fois qu'ils utilisent une visseuse » demande
- * un usage réel, qu'une mention du mot ne prouve pas (la question est prise au mot).
+ * Sujet et verbe (« qu'ils utilisent », « utilisent-ils ») : si ce verbe n'est pas un verbe de mention, la
+ * question demande un geste réel, qu'une mention du mot ne prouve pas (la question est prise au mot).
  */
-const ACTION_VERB = /(?<!\p{L})(?:utilis|test|fabriqu|construi|soud|imprim|install|répar|découp|programm)\p{L}*/iu;
-const ORDINAL_CLAUSE = /(?:\bqu['’]|\b(?:où|que)\s+)(?:ils?|elles?|on|nous|vous)\s+\p{L}+/iu;
+const ORDINAL_CLAUSE = /(?:\bqu['’]|\b(?:où|que)\s+)(?:ils?|elles?|on|nous|vous)\s+\p{L}+|\p{L}+[-‑](?:t[-‑])?(?:ils?|elles?|on|nous|vous)(?!\p{L})/iu;
 const MENTION_VERB = /(?<!\p{L})(?:parl\p{L}*|mentionn\p{L}*|cit[éae]\p{L}*|évoqu\p{L}*|voit|voient|vu|vue|aperç\p{L}*)(?!\p{L})/iu;
 
 function extractOrdinalTerm(question: string): string | null {
@@ -230,7 +229,7 @@ export function classify(question: string): RoutedQuery {
   }
   // Une demande de « première fois » sans terme de mention identifiable reste chronologique,
   // même avec un verbe de geste absent du lexique (« ils coulent de la résine »).
-  if (order && (ACTION_VERB.test(question) || term === null || (ORDINAL_CLAUSE.test(question) && !MENTION_VERB.test(question)))) {
+  if (order && (term === null || (ORDINAL_CLAUSE.test(question) && !MENTION_VERB.test(question)))) {
     const when = order === 'premiere' ? 'première' : 'dernière';
     return { ...base, term: null, alternatives: [], order, route: 'chercher', general: true, reason: `${when} fois qu’ils font quelque chose : question générale triée par date` };
   }

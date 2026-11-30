@@ -141,11 +141,13 @@ leur module dans `src/core/`.
    Si un des projets d’une comparaison reste indéterminé, la recherche reste ouverte.
    Sur un geste matériel, le rédacteur peut examiner les descriptions des plans avant de
    relire les paroles. Une demande sur un affichage ou une mesure conserve le texte à l’écran.
-   Le code valide : un décompte exige un terme présent dans le corpus, les
-   mots-clés absents du corpus sont écartés, une route étroite (plans seuls,
-   descriptions seules) ou « clarifier » n'est acceptée que si les règles l'ont
-   aussi choisie, et « quand parlent-ils de X » reste une question générale
-   (jamais un décompte de mentions). L'analyse est demandée à température 0 :
+   Il n'y a que trois familles : question précise, question générale, décompte. Le modèle
+   choisit, et le code (`src/core/route.ts`) ne lui oppose que des conditions qu'il vérifie
+   sans lui : une route étroite (plans seuls, descriptions seules) ou « clarifier » exige
+   l'accord des règles ; un décompte exige que la question en demande un (vidéos, fois,
+   mentions…) et que son terme existe dans le corpus ; une « première / dernière fois »
+   écrite en toutes lettres est lue par les règles. Chaque refus élargit vers la recherche,
+   jamais l'inverse. Les mots-clés absents du corpus sont écartés. L'analyse est demandée à température 0 :
    la même question est aiguillée de la même façon d'un appel à l'autre. Sans LLM — mode *Extraits seuls,
    sans analyse LLM* ou sans clé —, les règles décident seules.
 

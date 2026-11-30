@@ -88,9 +88,9 @@ commande et le serveur MCP l'appellent tous.
 
    | Champ | Rôle | Validé par le code |
    |---|---|---|
-   | route | le chemin | une route étroite (plan, infos, clarifier) seulement si les règles l'ont aussi choisie |
-   | générale | plusieurs vidéos attendues ? | « quand parlent-ils de X » reste générale, jamais un décompte |
-   | ordre | première / dernière | les règles l'emportent quand elles le repèrent |
+   | route | le chemin | une route étroite (plan, infos, clarifier) seulement si les règles l'ont aussi choisie ; un décompte seulement si la question nomme ce qu'elle compte (vidéos, fois, mentions…) |
+   | générale | plusieurs vidéos attendues ? | une question que les règles lisent générale le reste |
+   | ordre | première / dernière | les règles décident seules quand la formule est écrite en toutes lettres |
    | terme, variantes | le mot à compter | présent dans le corpus ; variantes de moins de 3 lettres écartées |
    | mots-clés | synonymes, catégories | absents du corpus : écartés |
    | passage | un extrait inventé qui ressemblerait à la réponse (HyDE) | jamais une preuve, seulement un vecteur de recherche |
@@ -99,6 +99,10 @@ commande et le serveur MCP l'appellent tous.
    | projets | réalisations nommées par le spectateur | termes présents dans la question et titres de la collection, avec prise en compte des dimensions et des pluriels |
    | geste observé | action matérielle ou résultat sur un objet | la lecture des plans utilise leurs descriptions et titres. Les questions sur une inscription, une étiquette ou une mesure conservent le texte affiché |
    | série | le nom d'une série que la question désigne par ses titres (« les vidéos de la régie/gaming room » → « régie », « gaming room ») | ramené aux vidéos dont le titre le contient (voir [Séries](#séries-nommées-par-la-question)) |
+
+   La décision de route tient dans une fonction pure, `decideRoute` (`src/core/route.ts`) : le modèle
+   choisit entre question précise, question générale et décompte ; chaque condition que le code lui
+   oppose élargit vers la recherche, jamais l'inverse.
 
    Le schéma limite les listes produites, dont huit mots-clés et quatre variantes orthographiques.
    Si le modèle s'interrompt au milieu de l'objet JSON, Ragator lui redemande une fois l'analyse avec

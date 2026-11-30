@@ -5,6 +5,7 @@ import { getMetaString } from '../db/meta.js';
 import type { LlmClient } from '../providers/llm.js';
 import { ANALYZE_SCHEMA, ANALYZE_SYSTEM_PROMPT, parseAnalysis } from '../prompts/analyze.js';
 import { classify, type RoutedQuery } from './classify.js';
+import { decideRoute } from './route.js';
 import { asksAboutAction } from './action-proof.js';
 import { lexique, resolveTerm } from './resolve.js';
 import { findSeries, withoutSeries, type Series } from './series.js';
@@ -88,11 +89,9 @@ async function resolveRequired(pool: Pool, terms: string[], corpusVersion: strin
 }
 
 /**
- * Aiguillage et préparation de la recherche par LLM, validés par le
- * code : un décompte exact (`lister`) exige un terme présent dans le corpus,
- * sinon la question devient une recherche générale ; les mots-clés absents du
- * corpus sont écartés. Sans LLM, ou si l'appel échoue, les règles décident.
- * La portée (paroles/visuel/écran) et la vidéo citée restent celles des règles.
+ * Aiguillage et préparation de la recherche par LLM, validés par le code : la route proposée passe par
+ * `decideRoute` (src/core/route.ts), les mots-clés absents du corpus sont écartés. Sans LLM, ou si l'appel
+ * échoue, les règles décident. La portée (paroles/visuel/écran) et la vidéo citée restent celles des règles.
  */
 /**
  * Verbes généraux : ils ne désignent aucun geste précis qu'un passage montrerait (« utiliser », « tester »).
@@ -137,74 +136,18 @@ export async function analyzeQuestion(
   const words = new Set(await lexique(pool, 'tout', corpusVersion, collection));
   const notes: string[] = [];
 
-  let route = analysis.route;
-  // Première / dernière fois repérée par les règles : elles l'emportent sur le LLM (route, ordre, terme).
-  // Mention → décompte trié par date ; action → question générale jugée par JEV, triée par date.
-  if (rules.order) route = rules.route === 'lister' ? 'lister' : 'chercher';
-  // Les routes étroites (plan : titres de plans seuls ; infos : descriptions seules) restreignent les
-  // preuves, et « clarifier » renonce à chercher : le LLM ne peut y envoyer une question que si les règles
-  // le font aussi. Il peut en revanche élargir (quitter une route étroite, reconnaître un décompte ou une
-  // question générale). Mesuré : « à quel moment… » envoyé en `plan` faisait perdre des citations précises,
-  // et une question mal orthographiée (« quand parle ton de moutique ») partait en « clarifier ».
-  let downgraded = false;
-  // « Combien de pièces ont cassé ? » se résout dans la scène. Compter les lignes qui
-  // mentionnent les pièces donnerait un entier plausible, mais dans une autre unité.
-  const countedNoun = /\bcombien\s+(?:de\s+|d['’])([\p{L}-]+)/iu.exec(question)?.[1];
-  const quantityMisrouted = route === 'lister' && countedNoun !== undefined && rules.route === 'chercher' && !rules.order
-    && !/^(?:fois|vidéos?|épisodes?|moments?|passages?|extraits?|mentions?|occurrences?|apparitions?|citations?)$/iu.test(countedNoun);
-  if (quantityMisrouted) {
-    notes.push('quantité demandée dans le contenu : recherche de la valeur dans les extraits');
-    route = 'chercher';
-  }
-  // « Quand parlent-ils de X » est une question générale pour les règles, sans demande de décompte : le
-  // LLM ne la transforme pas en liste de mentions (il hésitait d'un appel à l'autre, même à température 0).
-  if (route === 'lister' && rules.route === 'chercher' && rules.general && !rules.order && !analysis.ordre) {
-    notes.push('décompte proposé pour une question générale : recherche générale');
-    route = 'chercher';
-    downgraded = true;
-  }
-  // Un décompte répond en vidéos et en occurrences. Une question qui ne nomme aucune de ces unités attend
-  // autre chose (un nom, une manière, une raison), même si elle porte sur un objet concret : le LLM
-  // l'envoyait au décompte du mot, et la réponse listait des vidéos au lieu de ce qui était demandé.
-  const namesCountUnit = /(?<!\p{L})(?:combien|vidéos?|épisodes?|fois|mentions?|occurrences?|apparitions?|citations?|passages?|extraits?|moments?|partout)(?!\p{L})/iu.test(question);
-  let listedInstead = false;
-  if (route === 'lister' && rules.route !== 'lister' && !rules.order && !analysis.ordre && !namesCountUnit) {
-    notes.push('décompte proposé pour une question qui ne demande ni vidéos ni occurrences : recherche générale');
-    route = 'chercher';
-    downgraded = true;
-    listedInstead = true;
-  }
-  if ((route === 'plan' || route === 'infos' || route === 'clarifier') && rules.route !== route) {
-    notes.push(`route « ${route} » proposée sans accord des règles : recherche classée`);
-    route = 'chercher';
-    downgraded = true;
-  }
-  // Une question que les règles reconnaissent comme générale (« quand parlent-ils de… », « qu'est-ce qu'ils
-  // pensent de… ») le reste : le LLM la classait « précise » de façon constante (mesuré sur 3 passages).
-  // Le modèle voulait toutes les occurrences : la réponse couvre plusieurs vidéos.
-  let general = route === 'chercher' && (rules.general || listedInstead || (analysis.generale && !quantityMisrouted));
-  let term: string | null = rules.order && rules.term ? rules.term : analysis.terme ? normalized(analysis.terme) : null;
-  // Un sigle de moins de 3 lettres se confond avec un mot court ou une interjection (« ha » pour Home
-  // Assistant comptait une enceinte de 2018) : écarté des variantes.
-  let alternatives = analysis.alternatives.map(normalized).filter((t) => t && t !== term && t.replace(/\s/g, '').length >= 3);
-
-  if (route === 'lister' || route === 'plan') {
-    // Un décompte exact ne porte que sur un terme réellement présent dans le corpus.
-    const present = [term, ...alternatives].filter((t): t is string => !!t && inCorpus(t, words));
-    if (present.length === 0) {
-      notes.push(`terme « ${analysis.terme} » absent du corpus : recherche générale`);
-      route = 'chercher';
-      general = true;
-      term = null;
-      alternatives = [];
-    } else {
-      [term = null, ...alternatives] = present;
-    }
-  }
-  if (route !== 'lister' && route !== 'plan') {
-    term = null;
-    alternatives = [];
-  }
+  // Sigle de moins de 3 lettres : il se confond avec un mot court ou une interjection (« ha » pour Home
+  // Assistant comptait une enceinte de 2018) ; écarté des variantes.
+  const proposedTerm = analysis.terme ? normalized(analysis.terme) : null;
+  const decision = decideRoute(question, rules, {
+    route: analysis.route,
+    general: analysis.generale,
+    order: analysis.ordre,
+    term: proposedTerm,
+    alternatives: analysis.alternatives.map(normalized).filter((t) => t && t !== proposedTerm && t.replace(/\s/g, '').length >= 3),
+  }, (term) => inCorpus(term, words));
+  const { route, general, order, term, alternatives } = decision;
+  notes.push(...decision.notes);
 
   const seen = new Set<string>([normalized(question)]);
   const keywords: string[] = [];
@@ -251,7 +194,7 @@ export async function analyzeQuestion(
   const withGesture = (groups: RequiredTerm[][]): RequiredTerm[][] => groups.map((group) =>
     gestureForms.length && group.every((t) => namedAfterGesture(t.forms[0]!))
       ? group.map((t) => ({ ...t, forms: [...new Set([...t.forms, ...gestureForms])] })) : group);
-  const targetable = general && action && !analysis.ordre && !rules.order;
+  const targetable = general && action && !order;
   const actionTargets = targetable ? analysis.ciblesGeste.slice(0, MAX_REQUIRED).map((group) =>
     group.slice(0, MAX_REQUIRED).map((term) => ({ term, form: normalized(term) }))
       .filter(({ form }) => form.length > 1 && !STOPWORDS.has(form) && questionWords.includes(` ${form} `))
@@ -269,7 +212,6 @@ export async function analyzeQuestion(
   ).filter((group) => group.length > 0) : [];
   // Sujet d'une « première / dernière fois » : seulement s'il existe dans le corpus (sinon, chemin général).
   const subject = analysis.sujet ? ((await resolveRequired(pool, [analysis.sujet], corpusVersion, notes, collection))[0] ?? null) : null;
-  const order = rules.order ?? (route === 'lister' || general ? analysis.ordre : null);
   // Série nommée par la question : un filtre sur des vidéos, jamais un mot à chercher. Une vidéo citée par
   // son identifiant reste plus précise.
   const found = rules.videoId ? null : await findSeries(pool, analysis.serie, notes, collection);

@@ -154,5 +154,12 @@ describe('routage déterministe', () => {
     expect(classify('La dernière fois où ils utilisent une visseuse')).toMatchObject({ route: 'chercher', general: true, order: 'derniere', term: null });
     expect(classify('Quand ont-ils testé une imprimante résine pour la première fois ?')).toMatchObject({ route: 'chercher', general: true, order: 'premiere' });
     expect(classify("La première fois qu'ils coulent de la résine dans un moule")).toMatchObject({ route: 'chercher', general: true, order: 'premiere' });
+    // Aucune liste de verbes : tout verbe conjugué qui n'est pas un verbe de mention désigne un geste.
+    expect(classify('Dans quelle vidéo cuisinent-ils un risotto pour la première fois ?')).toMatchObject({ route: 'chercher', general: true, order: 'premiere', term: null });
+    expect(classify('La dernière vidéo où elle accorde un piano')).toMatchObject({ route: 'chercher', general: true, order: 'derniere', term: null });
+  });
+
+  it('sujet inversé (« parlent-ils de ») : la mention garde son terme', () => {
+    expect(classify('Quand parlent-ils de PLA pour la première fois ?')).toMatchObject({ route: 'lister', order: 'premiere', term: 'pla' });
   });
 });
