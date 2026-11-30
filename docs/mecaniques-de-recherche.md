@@ -162,8 +162,14 @@ série n'oublie aucun plan.
    forment un seul candidat, qui dit dans combien de vidéos il figure. Le classement est un BM25
    calculé en mémoire sur ces candidats ; une ligne n'est retenue que si elle couvre au moins la
    moitié de la question, pondérée par la rareté des mots. Une ligne qui porte une adresse répond
-   aussi à qui demande « le lien ». Singulier et pluriel se rejoignent ; les autres formes d'un mot
-   (« montées » / « montage ») ne se rapprochent pas encore, faute de vecteurs sur ces lignes.
+   aussi à qui demande « le lien ». Singulier et pluriel se rejoignent.
+
+   Chaque ligne distincte a aussi un vecteur (table `description_lines`, remplie par `npm run embed`
+   et par la mise à jour du corpus). Il rapproche les formes que les mots séparent (« montées » /
+   « Montage »). Une ligne compte comme proche par le sens si sa similarité dépasse de 8 écarts-types
+   la moyenne de toutes les lignes : un écart, et non une valeur, parce que l'échelle des similarités
+   change d'un encodeur à l'autre. Les deux classements sont fusionnés par RRF. Sans vecteurs publiés,
+   ou avec un autre encodeur que celui réglé, la voie reste aux mots seuls.
 3. **Rédaction en sortie structurée** : `{ refus, claims: [{ text, sourceIds }] }`. Chaque ligne des
    extraits porte un identifiant court (`s12`), et le schéma n'autorise que les identifiants fournis.
 4. **Validation** (`src/core/citations.ts`). Le code :

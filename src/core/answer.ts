@@ -28,6 +28,7 @@ import { judgeFromConfig, type RelevanceJudge } from '../providers/judge.js';
 import { entrySource, extractiveAnswer, groupSources, sourceOf, type AnswerSource } from './sources.js';
 import { llmFromConfig, type LlmClient } from '../providers/llm.js';
 import { embeddingFromConfig, type EmbeddingClient } from '../providers/embedding.js';
+import { getMetaString } from '../db/meta.js';
 import { buildUserPrompt, PROMPT_VERSION, REFUSAL, SYSTEM_PROMPT, SYSTEM_PROMPT_PROOF, answerSchema, type IdOf, type PromptItem, type PromptWindow } from '../prompts/answer.js';
 import type { Kind, Scope } from './page.js';
 import { getConfig } from '../config.js';
@@ -299,7 +300,7 @@ async function gatherSearch(
   }
   const evidenceIds = new Set(results.flatMap((r) => [r.bestEntry.sourceId, ...r.evidence.map((e) => e.sourceId)]));
   const sources = new Map<string, AnswerSource>();
-  const items = !routed.general && kind === undefined ? await descriptionItems(pool, question, routed, page.corpusVersion) : [];
+  const items = !routed.general && kind === undefined ? await descriptionItems(pool, question, routed, page.corpusVersion, embedder) : [];
   // Preuves d'abord (par pertinence), puis toute autre ligne transmise, citable elle aussi.
   for (const pass of [true, false]) {
     for (const passage of passages) {
@@ -330,15 +331,24 @@ async function gatherSearch(
 const DESCRIPTION_LINES = 5;
 const DESCRIPTION_MIN_COVERAGE = 0.5;
 const DESCRIPTION_MAX_CHARS = 400;
+/** Écart minimal (en écarts-types) entre une ligne et l'ensemble des lignes pour qu'elle compte comme proche par le sens. */
+const DESCRIPTION_MIN_DEVIATION = 8;
 
 /**
  * Voie des descriptions pour une question précise : les lignes les mieux classées, une par texte distinct.
  * Une ligne répétée d'une vidéo à l'autre (un crédit, un lien) dit dans combien de vidéos elle figure.
  */
-async function descriptionItems(pool: Pool, question: string, routed: RoutedQuery, corpusVersion: string): Promise<Array<PromptItem & { source: AnswerSource }>> {
+async function descriptionItems(
+  pool: Pool, question: string, routed: RoutedQuery, corpusVersion: string, given: EmbeddingClient | null | undefined,
+): Promise<Array<PromptItem & { source: AnswerSource }>> {
   const scoped = routed.videoIds ?? (routed.videoId ? [routed.videoId] : undefined);
+  // Le sens, quand l'encodeur réglé est celui des vecteurs publiés ; sinon les mots seuls.
+  const embedder = given === undefined ? embeddingFromConfig(pool) : given;
+  const queryVector = embedder && (await getMetaString(pool, 'embedding_model')) === embedder.model
+    ? await embedder.embed([question], 'query').then((vectors) => vectors[0] ?? null).catch(() => null) : null;
   const hits = await chercherDescriptions(pool, question, {
     limit: DESCRIPTION_LINES, minCoverage: DESCRIPTION_MIN_COVERAGE, collection: routed.collection ?? undefined, videoIds: scoped, corpusVersion,
+    queryVector, minDeviation: DESCRIPTION_MIN_DEVIATION,
   });
   return (hits ?? []).map((hit) => {
     const years = [...new Set([hit.videos[0]!.publishedAt, hit.videos.at(-1)!.publishedAt].flatMap((d) => d ? [d.slice(0, 4)] : []))];

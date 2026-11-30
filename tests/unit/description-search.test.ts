@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildDescriptionBlocks } from '../../src/core/description.js';
-import { buildDescriptionIndex, searchDescriptionIndex } from '../../src/core/description-search.js';
+import { buildDescriptionIndex, descriptionLines, encodedText, searchDescriptionIndex } from '../../src/core/description-search.js';
+import { textHash } from '../../src/core/hashes.js';
 
 function video(videoId: string, publishedAt: string, description: string) {
   return { videoId, title: `Vidéo ${videoId}`, publishedAt, blocks: buildDescriptionBlocks(videoId, description) };
@@ -34,6 +35,25 @@ describe('recherche classée des descriptions', () => {
   it('une question dont la ligne ne couvre qu’une faible part est écartée', () => {
     expect(search('Comment Louise accorde-t-elle son violoncelle baroque ?')).toEqual([]);
     expect(search('Comment Louise accorde-t-elle son violoncelle baroque ?', { minCoverage: 0 }).length).toBeGreaterThan(0);
+  });
+
+  it('une ligne proche par le sens est retenue sans partager un mot, et passe devant si les mots la trouvent aussi', () => {
+    const hashOf = (text: string) => textHash(encodedText(text, null));
+    // « enregistré » ne partage aucun mot avec « Prise de son ».
+    const bySense = search('Qui a enregistré ?', { semantic: [hashOf('Prise de son : Karim Roux')] });
+    expect(bySense.map((h) => h.text)).toEqual(['Prise de son : Karim Roux']);
+    // Les mots trouvent les deux lignes de Louise et de Zoé ; le sens désigne Zoé : elle passe devant.
+    const both = search('Louise Petit ou Zoé Marchand ?', { minCoverage: 0, semantic: [hashOf('Illustrations : Zoé Marchand')] });
+    expect(both[0]!.text).toBe('Illustrations : Zoé Marchand');
+    expect(both.map((h) => h.text)).toContain('Arrangement : Louise Petit');
+  });
+
+  it('les lignes à encoder sont distinctes, sans leurs adresses', () => {
+    const lines = descriptionLines([
+      video('aaaaaaaaaaa', '2021-01-01', 'Arrangement : Louise Petit\nLa partition : https://exemple.test/partition-1'),
+      video('bbbbbbbbbbb', '2022-01-01', 'Arrangement : Louise Petit\nLa partition : https://exemple.test/partition-2'),
+    ]);
+    expect(lines.map((l) => l.text).sort()).toEqual(['Arrangement : Louise Petit', 'La partition :']);
   });
 
   it('se limite aux vidéos visées', () => {

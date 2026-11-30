@@ -7,6 +7,7 @@ import { ensureVectorIndex, prewarmVectorIndexes } from '../db/vector-index.js';
 import { mapConcurrent } from './concurrent.js';
 import { textHash } from './hashes.js';
 import { videoTexts } from './video-text.js';
+import { descriptionLines } from './description-search.js';
 import { embeddingFromConfig, vectorLiteral, type EmbeddingClient } from '../providers/embedding.js';
 
 export interface EmbedOptions {
@@ -44,6 +45,8 @@ async function counts(pool: Pool): Promise<{ pending: number; total: number }> {
        SELECT count(*) FILTER (WHERE embedding IS NULL), count(*) FROM chunks
        UNION ALL
        SELECT count(*) FILTER (WHERE embedding IS NULL), count(*) FROM videos
+       UNION ALL
+       SELECT count(*) FILTER (WHERE embedding IS NULL), count(*) FROM description_lines
      ) t`,
   );
   return { pending: Number(rows[0]?.pending ?? 0), total: Number(rows[0]?.total ?? 0) };
@@ -110,6 +113,20 @@ async function videosToEmbed(pool: Pool): Promise<VideoToEmbed[]> {
     })
     .filter((v) => v.embeddedHash !== v.hash)
     .map(({ id, retrievalHash, text, hash }) => ({ id, retrievalHash, text, hash }));
+}
+
+/** Aligne `description_lines` sur les descriptions du corpus : lignes nouvelles ajoutées (sans vecteur), lignes disparues retirées. */
+async function syncDescriptionLines(pool: Pool): Promise<void> {
+  const { rows } = await pool.query<{ video_id: string; description_blocks: Parameters<typeof descriptionLines>[0][number]['blocks'] }>(
+    'SELECT video_id, description_blocks FROM videos');
+  const lines = descriptionLines(rows.map((row) => ({ videoId: row.video_id, title: '', publishedAt: null, blocks: row.description_blocks ?? [] })));
+  await withTransaction(pool, async (client) => {
+    await client.query(
+      'INSERT INTO description_lines (text_hash, text) SELECT * FROM unnest($1::text[], $2::text[]) ON CONFLICT (text_hash) DO NOTHING',
+      [lines.map((l) => l.hash), lines.map((l) => l.text)],
+    );
+    await client.query('DELETE FROM description_lines WHERE NOT (text_hash = ANY($1::text[]))', [lines.map((l) => l.hash)]);
+  });
 }
 
 /**
@@ -206,6 +223,33 @@ export async function embedPending(pool: Pool, options: EmbedOptions = {}): Prom
       await reportProgress();
     }
 
+    // Enfin les lignes de description distinctes (`description-search.ts`) : la table suit le corpus.
+    if (!(options.maxBatches !== undefined && batches >= options.maxBatches)) {
+      await syncDescriptionLines(pool);
+      for (;;) {
+        if (options.maxBatches !== undefined && batches >= options.maxBatches) break;
+        const { rows: batch } = await pool.query<{ text_hash: string; text: string }>(
+          'SELECT text_hash, text FROM description_lines WHERE embedding IS NULL ORDER BY text_hash LIMIT $1', [batchSize * parallel]);
+        if (batch.length === 0) break;
+        const slices: string[][] = [];
+        for (let i = 0; i < batch.length; i += batchSize) slices.push(batch.slice(i, i + batchSize).map((r) => r.text));
+        const vectors = (await mapConcurrent(slices, parallel, (texts) => embedder.embed(texts, 'document'))).flat();
+        embedded += await withTransaction(pool, async (client) => {
+          await client.query("SELECT pg_advisory_xact_lock(hashtext('ragator:publish'))");
+          if ((await getMetaString(client, 'embedding_model')) !== embedder.model) throw new Error('le modèle indexé a changé pendant l’encodage');
+          const result = await client.query(
+            `UPDATE description_lines d SET embedding = x.embedding::halfvec
+             FROM unnest($1::text[], $2::text[]) AS x(text_hash, embedding)
+             WHERE d.text_hash = x.text_hash AND d.embedding IS NULL`,
+            [batch.map((r) => r.text_hash), vectors.map(vectorLiteral)],
+          );
+          return result.rowCount ?? 0;
+        });
+        batches += 1;
+        await reportProgress();
+      }
+    }
+
     const { pending } = await counts(pool);
     const complete = pending === 0;
     let vectorIndexCreated = false;
@@ -240,6 +284,7 @@ export async function resetEmbeddings(pool: Pool): Promise<void> {
     await client.query('UPDATE entries SET embedding = NULL WHERE embedding IS NOT NULL');
     await client.query('UPDATE chunks SET embedding = NULL WHERE embedding IS NOT NULL');
     await client.query('UPDATE videos SET embedding = NULL, embedding_hash = NULL WHERE embedding IS NOT NULL');
+    await client.query('UPDATE description_lines SET embedding = NULL WHERE embedding IS NOT NULL');
     await client.query(`DELETE FROM corpus_meta WHERE key IN ('embedding_model', 'embedding_dims')`);
     await refreshIndexVersion(client);
   });
