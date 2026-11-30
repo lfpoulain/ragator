@@ -673,8 +673,6 @@ async function answerRouted(pool: Pool, input: AnswerInput, options: AnswerOptio
     ? await namedProjectVideos(pool, projects, input.collection ?? null, analysis?.observed && !comparing ? question : undefined) : null;
   if (projectIds) routed.videoIds = projectIds;
   if (otherEpisodes) Object.assign(routed, { route: 'chercher', general: false, order: null, videoId: null, videoIds: otherEpisodes });
-  // Une demande de lien ou de fichier est une question précise : les descriptions sont dans la recherche.
-  if (routed.route === 'infos') Object.assign(routed, { route: 'chercher', general: false, order: null });
   const base = {
     question: input.question,
     resolvedQuestion: question,

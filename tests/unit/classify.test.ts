@@ -37,7 +37,7 @@ describe('routage déterministe', () => {
     expect(classify('toutes les vidéos intéressantes').route).toBe('clarifier');
   });
 
-  it('liens et références → infos', () => {
+  it('liens et références : une recherche comme une autre, les descriptions en sont des sources', () => {
     for (const question of [
       'quel est le lien du firmware de la glacière ?',
       'on a mis un fichier 3D quelque part ?',
@@ -46,11 +46,11 @@ describe('routage déterministe', () => {
       'Où télécharger la partition du morceau ?',
       'La recette est-elle en description ?',
     ]) {
-      expect(classify(question).route).toBe('infos');
+      expect(classify(question).route).toBe('chercher');
     }
   });
 
-  it('une question factuelle sur un firmware reste orale, pas infos', () => {
+  it('une question factuelle sur un firmware est une recherche', () => {
     expect(classify('quel firmware utilisent-ils pour le répéteur ?').route).toBe('chercher');
   });
 

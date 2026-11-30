@@ -14,8 +14,8 @@ export interface RouteDecision extends RouteProposal {
   notes: string[];
 }
 
-/** Routes qui restreignent les preuves (`plan`, `infos`) ou renoncent à chercher (`clarifier`). */
-const NARROW: ReadonlySet<Route> = new Set(['plan', 'infos', 'clarifier']);
+/** Routes qui restreignent les preuves (`plan`) ou renoncent à chercher (`clarifier`). */
+const NARROW: ReadonlySet<Route> = new Set(['plan', 'clarifier']);
 
 /** Unités d'un décompte : il répond en vidéos et en occurrences, rien d'autre. */
 const COUNT_UNIT = String.raw`(?:fois|vidéos?|épisodes?|moments?|passages?|extraits?|mentions?|occurrences?|apparitions?|citations?)`;

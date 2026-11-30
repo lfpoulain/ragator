@@ -143,8 +143,10 @@ export async function analyzeQuestion(
   // Assistant comptait une enceinte de 2018) ; écarté des variantes.
   const proposedTerm = analysis.terme ? normalized(analysis.terme) : null;
   const decision = forced ? decideRoute(question, rules, forced, (term) => inCorpus(term, words), true) : decideRoute(question, rules, {
-    route: analysis.route,
-    general: analysis.generale,
+    // « infos » (un lien, un fichier, ce qui figure en description) : une question précise, dont les
+    // descriptions sont des sources comme les paroles et les plans.
+    route: analysis.route === 'infos' ? 'chercher' : analysis.route,
+    general: analysis.route === 'infos' ? false : analysis.generale,
     order: analysis.ordre,
     term: proposedTerm,
     alternatives: analysis.alternatives.map(normalized).filter((t) => t && t !== proposedTerm && t.replace(/\s/g, '').length >= 3),

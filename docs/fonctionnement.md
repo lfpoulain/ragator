@@ -128,8 +128,8 @@ leur module dans `src/core/`.
    « Et dans cette vidéo ? » peut aussi porter sur l'épisode entier.
 2. **Règles** (`src/core/classify.ts`) : un premier aiguillage déterministe,
    testable sans LLM, qui reconnaît les décomptes (« toutes les vidéos où… »),
-   les demandes de description YouTube (« le lien du firmware »), les plans
-   (« à quel moment voit-on… ») et la portée (paroles, image, texte à l'écran).
+   les plans (« à quel moment voit-on… ») et la portée (paroles, image, texte
+   à l'écran).
 3. **Analyse par LLM** (`src/core/analyze.ts`) : luna propose la route, dit si la
    question est **générale** (plusieurs vidéos attendues), donne des mots-clés
    et un **extrait hypothétique** (HyDE : le passage qu'on s'attend à trouver). Elle

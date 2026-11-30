@@ -175,7 +175,7 @@ function analyst(analysis: Record<string, unknown>): LlmClient & { calls: number
     expect(a.hypothetical).toBe('Le Peltier refroidit.');
   });
 
-  it('une route étroite (plan, infos) proposée sans accord des règles devient une recherche classée', async () => {
+  it('une route étroite (plan) proposée sans accord des règles devient une recherche classée', async () => {
     const a = await analyzeQuestion(
       pool,
       'Dans la vidéo de la glacière, à quel moment parle-t-on du module Peltier ?',
@@ -185,6 +185,11 @@ function analyst(analysis: Record<string, unknown>): LlmClient & { calls: number
     expect(a.note).toContain('sans accord des règles');
     const plan = await analyzeQuestion(pool, 'Où voit-on un Peltier ?', analyst({ route: 'plan', terme: 'Peltier' }));
     expect(plan.routed).toMatchObject({ route: 'plan', term: 'peltier' });
+  });
+
+  it('« infos » proposé par le LLM : une question précise, sans chemin à part', async () => {
+    const a = await analyzeQuestion(pool, 'Le lien du firmware de la glacière', analyst({ route: 'infos', generale: true }));
+    expect(a.routed).toMatchObject({ route: 'chercher', general: false });
   });
 
   it('exigences : marque ou modèle imposé, ramené à une forme du corpus ; sans LLM, aucune', async () => {

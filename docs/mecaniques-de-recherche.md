@@ -80,7 +80,6 @@ commande et le serveur MCP l'appellent tous.
 2. **Règles** (`src/core/classify.ts`), déterministes et testables sans LLM. Elles reconnaissent :
    - les décomptes (« toutes les vidéos où… ») ;
    - les formules « première / dernière » ;
-   - les demandes de description (« le lien de… ») ;
    - les plans (« à quel moment voit-on… ») ;
    - la **portée** : paroles (« on parle de »), image (« on voit »), texte à l'écran, ou tout.
 3. **Analyse par LLM** (`src/core/analyze.ts`, à température 0). Elle propose :
@@ -317,8 +316,8 @@ plus ancien d'entre eux n'est pas forcément la première mention.
 ## 8. Descriptions
 
 Les descriptions ne sont plus un chemin à part : ce sont des sources de la réponse citée (chemin 2).
-Une demande de lien ou de fichier, que l'analyse nomme encore « infos », est traitée comme une
-question précise. Une ligne de description n'a pas d'instant : la réponse renvoie à la vidéo, sans
+Une demande de lien ou de fichier est une question précise comme une autre ; si l'analyse la nomme
+« infos », le code la lit ainsi, sans chemin à part. Une ligne de description n'a pas d'instant : la réponse renvoie à la vidéo, sans
 horodatage inventé.
 
 Deux moyens les font entrer dans la réponse :

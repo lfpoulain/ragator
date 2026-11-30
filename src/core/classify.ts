@@ -2,7 +2,7 @@ import type { Scope } from './page.js';
 import { tokenizeText } from '../norm/normalize.js';
 import { STOPWORDS } from '../norm/stopwords.js';
 
-export type Route = 'lister' | 'chercher' | 'plan' | 'infos' | 'clarifier';
+export type Route = 'lister' | 'chercher' | 'plan' | 'clarifier';
 /** Décompte trié par date : la première ou la dernière vidéo qui mentionne le terme. */
 export type Order = 'premiere' | 'derniere';
 
@@ -101,15 +101,6 @@ const VISUAL_PATTERNS = [
 
 const SPEECH_PATTERNS = [/\bon parle\b/i, /\bil parle\b/i, /\bparlent\b/i, /\bdit\b/i, /\bprononc/i, /[àa] l['’]oral\b/i];
 
-// Ce qu'une description de vidéo contient, quel que soit le sujet de la chaîne : des liens, des fichiers à
-// récupérer, de quoi acheter. Aucun nom de format, de site ou de produit.
-const INFOS_PATTERNS = [
-  /(?<!\p{L})(?:liens?|url|adresse (?:web|du site))(?!\p{L})/iu,
-  /(?<!\p{L})(?:en|dans la|dans les|la|les) descriptions?(?!\p{L})/iu,
-  /(?<!\p{L})où (?:acheter|commander|télécharger|trouver|se procurer|récupérer)(?!\p{L})/iu,
-  /(?<!\p{L})(?:fichiers?|télécharg\p{L}*)(?!\p{L})/iu,
-];
-
 const QUOTED = /«\s*(.+?)\s*»|"([^"]+)"/g;
 
 /**
@@ -204,9 +195,9 @@ function scopeOf(question: string): Scope {
 const MAX_PLAN_TERM_WORDS = 3;
 
 /**
- * Routage déterministe, testable sans LLM : références en description
- * (`infos`), décompte exhaustif (`lister`), plan précis (`plan`), sinon
- * recherche classée (`chercher`).
+ * Routage déterministe, testable sans LLM : décompte exhaustif (`lister`), plan précis (`plan`), sinon
+ * recherche classée (`chercher`). Une demande de lien ou de fichier est une recherche : les descriptions
+ * en sont des sources.
  */
 export function classify(question: string): RoutedQuery {
   const order = orderOf(question);
@@ -222,9 +213,6 @@ export function classify(question: string): RoutedQuery {
     : GENERAL_PATTERN.test(question));
   const base = { term, alternatives, scope, videoId, general, order: null };
 
-  if (matches(INFOS_PATTERNS, question)) {
-    return { ...base, route: 'infos', reason: 'demande de lien, fichier ou référence en description' };
-  }
   // Une demande de « première fois » sans terme de mention identifiable reste chronologique,
   // même avec un verbe de geste absent du lexique (« ils coulent de la résine »).
   if (order && (term === null || (ORDINAL_CLAUSE.test(question) && !MENTION_VERB.test(question)))) {
