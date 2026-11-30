@@ -156,6 +156,14 @@ série n'oublie aucun plan.
 
    Si le plan le plus pertinent a déjà commencé au début de la fenêtre, l’extrait complet part du
    début de cette fenêtre. Il peut ainsi inclure le plan suivant, où le geste annoncé devient visible.
+   **Lignes de description** (`src/core/description-search.ts`). Les descriptions des vidéos sont
+   cherchées en parallèle, dans une voie à part : 5 lignes au plus s'ajoutent aux passages, sans
+   prendre leur place. Les lignes identiques d'une vidéo à l'autre (un crédit, un lien, un code)
+   forment un seul candidat, qui dit dans combien de vidéos il figure. Le classement est un BM25
+   calculé en mémoire sur ces candidats ; une ligne n'est retenue que si elle couvre au moins la
+   moitié de la question, pondérée par la rareté des mots. Une ligne qui porte une adresse répond
+   aussi à qui demande « le lien ». Singulier et pluriel se rejoignent ; les autres formes d'un mot
+   (« montées » / « montage ») ne se rapprochent pas encore, faute de vecteurs sur ces lignes.
 3. **Rédaction en sortie structurée** : `{ refus, claims: [{ text, sourceIds }] }`. Chaque ligne des
    extraits porte un identifiant court (`s12`), et le schéma n'autorise que les identifiants fournis.
 4. **Validation** (`src/core/citations.ts`). Le code :

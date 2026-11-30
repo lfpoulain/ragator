@@ -16,6 +16,7 @@ import { chercherInfosVideo } from './video-info.js';
 import { expandQuery, type ExpansionResult } from './expansion.js';
 import { extractParsedCitations, renderClaims, validateClaims, type AnswerMode, type Claim } from './citations.js';
 import { answerCredits, creditQuestion } from './credits.js';
+import { chercherDescriptions } from './description-search.js';
 import { answerExhaustive } from './exhaustive.js';
 import { answerByVideo, retrievedClues } from './general.js';
 import { ACTION_SYSTEM_PROMPT, SPECULATIVE_SYSTEM_PROMPT, actionNeighborhood, assessAction, corroboratedAlternative, uncertainAction } from './action-proof.js';
@@ -132,6 +133,8 @@ export interface AnswerOptions {
   onProgress?: (progress: AnswerProgress) => void;
   /** Réponse approfondie : l'agent choisit lui-même les circuits à partir de la question. Défaut : `RAGATOR_AGENT_PLAN=1`. */
   agentLeads?: boolean;
+  /** `false` : les crédits ne court-circuitent pas la recherche (mesure de la voie des descriptions). */
+  credits?: boolean;
 }
 
 /**
@@ -296,6 +299,7 @@ async function gatherSearch(
   }
   const evidenceIds = new Set(results.flatMap((r) => [r.bestEntry.sourceId, ...r.evidence.map((e) => e.sourceId)]));
   const sources = new Map<string, AnswerSource>();
+  const items = !routed.general && kind === undefined ? await descriptionItems(pool, question, routed, page.corpusVersion) : [];
   // Preuves d'abord (par pertinence), puis toute autre ligne transmise, citable elle aussi.
   for (const pass of [true, false]) {
     for (const passage of passages) {
@@ -306,8 +310,10 @@ async function gatherSearch(
       }
     }
   }
+  // Les lignes de description viennent après les passages : elles complètent, sans prendre leur place.
+  for (const item of items) if (!sources.has(item.sourceId)) sources.set(item.sourceId, item.source);
   return {
-    items: [],
+    items: items.map(({ source: _source, ...item }) => item),
     windows: passages.map((p) => ({ videoId: p.videoId, title: p.title, publishedAt: p.publishedAt, startS: p.startS, endS: p.endS, entries: p.entries })),
     sources,
     rankedIds: evidenceIds,
@@ -318,6 +324,29 @@ async function gatherSearch(
     expansion,
     retrieval: page.data.candidates.semantic > 0 ? 'vecteurs' : 'mots',
   };
+}
+
+/** Lignes de description jointes à une question précise, et part minimale de la question qu'elles doivent couvrir. */
+const DESCRIPTION_LINES = 5;
+const DESCRIPTION_MIN_COVERAGE = 0.5;
+const DESCRIPTION_MAX_CHARS = 400;
+
+/**
+ * Voie des descriptions pour une question précise : les lignes les mieux classées, une par texte distinct.
+ * Une ligne répétée d'une vidéo à l'autre (un crédit, un lien) dit dans combien de vidéos elle figure.
+ */
+async function descriptionItems(pool: Pool, question: string, routed: RoutedQuery, corpusVersion: string): Promise<Array<PromptItem & { source: AnswerSource }>> {
+  const scoped = routed.videoIds ?? (routed.videoId ? [routed.videoId] : undefined);
+  const hits = await chercherDescriptions(pool, question, {
+    limit: DESCRIPTION_LINES, minCoverage: DESCRIPTION_MIN_COVERAGE, collection: routed.collection ?? undefined, videoIds: scoped, corpusVersion,
+  });
+  return (hits ?? []).map((hit) => {
+    const years = [...new Set([hit.videos[0]!.publishedAt, hit.videos.at(-1)!.publishedAt].flatMap((d) => d ? [d.slice(0, 4)] : []))];
+    const shared = hit.videos.length > 1 ? ` — même ligne dans ${hit.videos.length} vidéos${years.length ? ` (${years.join(' à ')})` : ''}` : '';
+    const line = hit.text.length > DESCRIPTION_MAX_CHARS ? `${hit.text.slice(0, DESCRIPTION_MAX_CHARS)}…` : hit.text;
+    const base = { sourceId: hit.sourceId, videoId: hit.videoId, title: hit.title, publishedAt: hit.publishedAt, kind: 'description' as const };
+    return { ...base, startS: null, endS: null, text: `${hit.section ? `[${hit.section}] ` : ''}${line}${shared}`, uncertainties: [], source: sourceOf(base, null, null, hit.text, hit.urls) };
+  });
 }
 
 /** Preuves du parcours chronologique, suivies des pistes moins certaines. */
@@ -650,7 +679,7 @@ async function answerQuestion(pool: Pool, input: AnswerInput, options: AnswerOpt
 
   // Qui a monté, cadré, mixé… : crédits des descriptions, lus par le code (ni paroles ni plans ne le disent).
   // Avant « clarifier » : les règles n'y voient aucun terme à compter.
-  const credit = followUp.clarify || otherEpisodes ? null : creditQuestion(question);
+  const credit = followUp.clarify || otherEpisodes || options.credits === false ? null : creditQuestion(question);
   if (credit) {
     return answerCredits(pool, question, credit, { videoId: routed.videoId ?? null, videoIds: routed.videoIds ?? null, collection: routed.collection ?? null }, base, startedAt);
   }
