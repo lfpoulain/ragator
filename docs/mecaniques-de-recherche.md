@@ -352,6 +352,12 @@ dans deux cents descriptions). Aucun rôle ni intitulé n'est connu du code :
 3. **Liste construite par le code** : chaque vidéo des lignes retenues, de la plus ancienne à la plus
    récente, avec sa ligne.
 
+Une **question précise** y passe aussi : « quelle vidéo Alice Martin a montée ? », au singulier, peut
+en appeler vingt, et ce sont les lignes du corpus qui le disent, pas la tournure. Le LLM est alors
+prévenu que la question peut n'attendre qu'une réponse courte (« qui… », un lien : aucune ligne
+retenue), et la liste n'est gardée que si elle compte au moins deux vidéos. Si les lignes candidates
+tiennent à une seule vidéo, il n'y a pas d'appel.
+
 **Garantie** : la liste est complète pour les lignes retenues ; une vidéo dont la description ne le dit
 pas n'y figure pas. Sans LLM, il n'y a pas de liste.
 

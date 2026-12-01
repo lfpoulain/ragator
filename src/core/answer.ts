@@ -717,8 +717,11 @@ async function answerRouted(pool: Pool, input: AnswerInput, options: AnswerOptio
     };
   }
   // Question qui attend des vidéos : les lignes de description qui y répondent, listées par le code.
-  if (llm && !followUp.clarify && !otherEpisodes && (routed.route === 'lister' || (routed.route === 'chercher' && routed.general && !routed.order))) {
+  // Une question précise aussi : « quelle vidéo… » au singulier peut en appeler vingt, et ce sont les
+  // lignes du corpus qui le disent, pas la tournure.
+  if (llm && !followUp.clarify && !otherEpisodes && (routed.route === 'lister' || (routed.route === 'chercher' && !routed.order))) {
     side.descriptions = listFromDescriptions(pool, llm, question, {
+      precise: routed.route === 'chercher' && !routed.general,
       collection: routed.collection ?? undefined,
       videoIds: routed.videoIds ?? (routed.videoId ? [routed.videoId] : undefined),
       embedder: options.embedder === undefined ? embeddingFromConfig(pool) : options.embedder,

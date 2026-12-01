@@ -77,7 +77,6 @@ import { dbAvailable, FIXTURES_DIR, getTestPool, resetDatabase, setupDatabase } 
           : JSON.stringify({ refus: true, claims: [] });
       },
     };
-    const precise: LlmClient = { ...analyzer, chat: async () => JSON.stringify({ route: 'chercher', generale: false, action: false }) };
     const result = await repondre(pool, { question: 'Qui a monté la vidéo Gu8bnHQaG5s ?', mode: 'court' }, { llm, analyzer: precise, judge, embedder: null });
     // La relecture vient en dernier et ne porte que sur la description.
     expect(prompts.length).toBeGreaterThan(1);
@@ -89,10 +88,22 @@ import { dbAvailable, FIXTURES_DIR, getTestPool, resetDatabase, setupDatabase } 
     expect(result.answer).toContain('Calypso Cordier');
   });
 
-  it('une question précise ne déclenche aucune liste', async () => {
-    const { llm, seen } = chooser(/Montage/);
-    const precise: LlmClient = { ...analyzer, chat: async () => JSON.stringify({ route: 'chercher', generale: false, action: false }) };
-    await repondre(pool, { question: 'À quoi sert le module Peltier ?' }, { llm, analyzer: precise, judge, embedder: null });
+  const precise: LlmClient = { ...analyzer, chat: async () => JSON.stringify({ route: 'chercher', generale: false, action: false }) };
+
+  it('question précise au singulier, ligne portée par plusieurs vidéos : la liste les donne toutes', async () => {
+    const { llm, seen } = chooser(/Montage : Calypso Cordier/);
+    const result = await repondre(pool, { question: 'Quelle vidéo Calypso Cordier a-t-elle montée ?' }, { llm, analyzer: precise, judge, embedder: null });
+    // Le modèle est prévenu que la question peut n'attendre qu'une réponse courte.
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain('si elle demande des vidéos');
+    expect(result.answer).toContain('D’après les descriptions des vidéos : 2 vidéo(s)');
+    expect(new Set(result.sources.filter((s) => s.kind === 'description').map((s) => s.videoId))).toEqual(new Set(['Gu8bnHQaG5s', 'cKRqOdTi5yE']));
+  });
+
+  it('question précise dont les lignes relevées tiennent à une seule vidéo : aucun appel, aucune liste', async () => {
+    const { llm, seen } = chooser(/Peltier/);
+    const result = await repondre(pool, { question: 'À quoi sert le module Peltier ?' }, { llm, analyzer: precise, judge, embedder: null });
     expect(seen).toEqual([]);
+    expect(result.answer).not.toContain('D’après les descriptions');
   });
 });

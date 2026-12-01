@@ -7,7 +7,8 @@ import { chercherDescriptions, type DescriptionHit } from './description-search.
 import { sourceOf, type AnswerSource } from './sources.js';
 
 /**
- * Liste tirée des descriptions, pour une question qui attend des vidéos (question générale, décompte) :
+ * Liste tirée des descriptions, pour une question qui attend des vidéos (générale, décompte, ou précise
+ * mais dont la réponse tient à plusieurs vidéos : « quelle vidéo Alice a montée ? ») :
  * « quelles vidéos Alice a-t-elle montées ? », « les vidéos avec un fichier à télécharger ». Une ligne de
  * description vaut pour toutes les vidéos qui la portent : le modèle dit quelles lignes énoncent ce que la
  * question demande, le code liste leurs vidéos. Aucun rôle, aucun intitulé n'est connu d'avance.
@@ -17,6 +18,9 @@ import { sourceOf, type AnswerSource } from './sources.js';
 const CANDIDATE_LINES = 30;
 const MIN_COVERAGE = 0.3;
 const MIN_DEVIATION = 6;
+/** Question précise : une liste d'une seule vidéo n'ajouterait rien à sa réponse. */
+const PRECISE_MIN_VIDEOS = 2;
+const PRECISE_NOTE = `Cette question peut n'attendre qu'une réponse courte. Ne retiens des lignes que si elle demande des vidéos (quelle vidéo, lesquelles, combien) ; si elle demande autre chose (qui, quoi, comment, où, un lien), ne retiens aucune ligne.`;
 
 export const DESCRIPTION_LIST_PROMPT = `Tu reçois une question et des lignes relevées dans les descriptions de vidéos. Chaque ligne figure dans la description d'une ou plusieurs vidéos.
 Indique les lignes qui énoncent, telles quelles, ce que la question demande pour les vidéos qui les portent : la même personne dans le même rôle, la même chose, le même lien.
@@ -71,7 +75,11 @@ export async function listFromDescriptions(
   pool: Pool,
   llm: LlmClient,
   question: string,
-  options: { collection?: string | undefined; videoIds?: string[] | undefined; embedder?: EmbeddingClient | null | undefined; corpus?: string | null | undefined },
+  options: {
+    collection?: string | undefined; videoIds?: string[] | undefined; embedder?: EmbeddingClient | null | undefined; corpus?: string | null | undefined;
+    /** Question précise : la liste n'est gardée que si elle demande des vidéos et que plusieurs y répondent. */
+    precise?: boolean | undefined;
+  },
 ): Promise<DescriptionList | null> {
   const embedder = options.embedder ?? null;
   const queryVector = embedder && (await getMetaString(pool, 'embedding_model')) === embedder.model
@@ -81,10 +89,13 @@ export async function listFromDescriptions(
     collection: options.collection, videoIds: options.videoIds,
   });
   if (!hits || hits.length === 0) return null;
+  // Trop peu de vidéos derrière les lignes relevées pour qu'une liste soit gardée : pas d'appel au modèle.
+  if (options.precise && new Set(hits.flatMap((hit) => hit.videos.map((v) => v.videoId))).size < PRECISE_MIN_VIDEOS) return null;
   const ids = hits.map((_, i) => `l${i + 1}`);
   const user = [
     ...(options.corpus ? [options.corpus] : []),
     `Question : ${question}`,
+    ...(options.precise ? [PRECISE_NOTE] : []),
     'Lignes :',
     ...hits.map((hit, i) => `[${ids[i]}] (${hit.videos.length} vidéo(s)) ${hit.section ? `[${hit.section}] ` : ''}${hit.text.slice(0, 300)}`),
   ].join('\n');
@@ -98,5 +109,6 @@ export async function listFromDescriptions(
       },
     },
   });
-  return renderDescriptionList(parseSelectedLines(raw, hits.length).map((index) => hits[index]!));
+  const list = renderDescriptionList(parseSelectedLines(raw, hits.length).map((index) => hits[index]!));
+  return options.precise && list && list.videoIds.length < PRECISE_MIN_VIDEOS ? null : list;
 }
