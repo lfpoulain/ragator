@@ -249,10 +249,10 @@ doit repérer 40 vidéos dans un long contexte en oublie. D'où trois temps :
    vidéos au-dessus du seuil du juge (0,3 ; Réglages → Comportement, ou `JUDGE_THRESHOLD`) sont gardées, **par probabilité
    décroissante**. Prise au mot : « quand utilisent-ils X » exige qu'ils
    l'utilisent dans la vidéo, en parler ne suffit pas.
-   Quand la question nomme la cible d'un geste (« souder du laiton »), une vidéo doit la citer.
-   Une cible qui est une catégorie (« du métal », « des matériaux de récupération ») n'est jamais
-   exigée mot à mot : avec un geste précis elle reste une consigne donnée au rédacteur, sans geste
-   la question la porte déjà.
+   La matière ou le type d'objet que la question nomme (« souder du laiton ») n'est pas exigé mot à
+   mot par le code : le juge et le rédacteur lisent la question entière. Un filtre lexical sur ces
+   cibles a existé ; il a été retiré après mesure, car il n'apportait rien avec le modèle réglé et
+   écartait de bonnes vidéos dès qu'un autre modèle analysait la question.
 3. **Luna rédige** une affirmation par vidéo retenue, par lots de 6 vidéos, 16
    lots à la fois. Il peut encore écarter une vidéo dont les extraits ne
    répondent pas (affirmation vide). Les vidéos retenues de justesse (probabilité
@@ -263,8 +263,7 @@ doit repérer 40 vidéos dans un long contexte en oublie. D'où trois temps :
    Quand la question impose une marque ou un modèle (« une scie circulaire Ryobi »), l'analyse la
    repère (« exigences ») et le code la ramène à une forme du corpus (alias, correction
    orthographique). La vérification porte sur les lignes citées dans la vidéo. Un lien incertain
-   avec une marque est signalé sous « éventuellement ». Une question d’usage imposant un matériau
-   ou un type d’objet restreint aussi les affirmations aux preuves qui le désignent.
+   avec une marque est signalé sous « éventuellement ».
    Dans les deux modes, le rédacteur fournit un extrait de sa vidéo. En local, il indique aussi si cette
    preuve établit le geste demandé. Les vidéos pour lesquelles il répond non sont écartées.
 

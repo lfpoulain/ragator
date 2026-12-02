@@ -1,12 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { answerByVideo, judgeInWaves, packVideoBatches } from '../../src/core/general.js';
-import { gestureOperation, gestureWords, type Gesture } from '../../src/core/operation.js';
+import { gestureOperation, type Gesture } from '../../src/core/operation.js';
 
 /** Vocabulaire que l'analyse de la question donnerait pour ces gestes. */
 const SOUDER: Gesture = { infinitives: ['souder'], forms: ['soude', 'soudent', 'soudons', 'soudait', 'soudant'], participles: ['soudé', 'soudée', 'soudés', 'soudées'], nouns: ['soudure', 'soudage'] };
 const DECOUPER: Gesture = { infinitives: ['découper'], forms: ['découpe', 'découpent', 'découpons', 'découpait', 'découpant'], participles: ['découpé', 'découpée', 'découpés', 'découpées'], nouns: ['découpe', 'découpage'] };
-const GRAVER_OU_DECOUPER: Gesture = { infinitives: ['graver', 'découper'], forms: ['grave', 'gravent', 'gravant', ...DECOUPER.forms], participles: ['gravé', 'gravée', ...DECOUPER.participles], nouns: ['gravure', ...DECOUPER.nouns] };
 import type { CorpusDocument } from '../../src/core/validate.js';
 import type { PromptWindow, WrittenVideo } from '../../src/prompts/answer.js';
 
@@ -136,42 +135,6 @@ describe('preuves dans un lot de vidéos des Frères Poulain', () => {
     expect(onBatch).toHaveBeenCalledExactlyOnceWith([claim]);
   });
 
-  it('relit une fois les seuls plans autonomes après un veto explicite sur une paire de machines', async () => {
-    const template = windows[0]!.entries[0]!;
-    const question = 'Quand utilisent-ils une découpeuse ou une graveuse laser ?';
-    const text = 'La pièce est posée sur la grille. Le faisceau laser grave les lettres sur la plaque.';
-    const plan = { ...template, sourceId: 's1', kind: 'visuel' as const, planTitle: 'Gravure laser', text };
-    const neighbor = { ...template, sourceId: 's2', text: 'On prépare la machine.' };
-    const veto = { videoId: 'v1', repond: false, affirmation: '', preuve: '', ligneGeste: 'aucune', sourceIds: [] };
-    const accepted = { ...veto, repond: true, affirmation: 'Ils gravent les lettres.', ligneGeste: 's1', preuve: 'Le faisceau laser grave les lettres', sourceIds: ['s1'] };
-    const tryAgain = async (response: unknown, uncertainties: string[] = [], first: unknown = veto) => {
-      const chat = vi.fn().mockResolvedValueOnce(JSON.stringify({ videos: [first] }))
-        .mockResolvedValueOnce(response === null ? 'invalide' : JSON.stringify({ videos: [response] }));
-      const llm = { model: 'rédacteur simulé', available: async () => true, chat };
-      const { raw } = await answerByVideo(llm, { model: 'juge', judge: async () => [0.9] }, 0.4, question,
-        [{ ...windows[0]!, entries: [{ ...plan, uncertainties }, neighbor] }], (id) => id, { rankedIds: ['s1'],
-          operation: gestureOperation(GRAVER_OU_DECOUPER),
-          // Les deux machines sont nommées d'après leur geste : son vocabulaire les atteste.
-          actionTargets: [['decoupeuse', 'graveuse'].map((term) => ({ term, forms: [term, ...gestureWords(GRAVER_OU_DECOUPER)] })), [{ term: 'laser', forms: ['laser'] }]] });
-      return { chat, claims: JSON.parse(raw).claims };
-    };
-    const recovered = await tryAgain(accepted);
-    expect(recovered.chat).toHaveBeenCalledTimes(2);
-    expect(recovered.chat.mock.calls[0]![1]).toContain(neighbor.text);
-    expect(recovered.chat.mock.calls[1]![1]).not.toContain(neighbor.text);
-    expect(recovered.chat.mock.calls[1]![1]).toContain(text);
-    expect(recovered.claims).toEqual([{ sourceIds: ['s1'], preuve: 'Gravure laser | ' + text, text: '« Gravure laser | ' + text + ' »', relevance: 0.9 }]);
-    for (const second of [veto, null, { ...accepted, ligneGeste: 's2', sourceIds: ['s2'] }, { ...accepted, preuve: 'Mauvaise citation.' }]) {
-      const refused = await tryAgain(second);
-      expect(refused.chat).toHaveBeenCalledTimes(2);
-      expect(refused.claims).toEqual([]);
-    }
-    for (const result of [await tryAgain(accepted, ['L’opérateur est incertain.']), await tryAgain(accepted, [], { ...veto, repond: undefined })]) {
-      expect(result.chat).toHaveBeenCalledOnce();
-      expect(result.claims).toEqual([]);
-    }
-  });
-
   it('vérifie le geste demandé sur la ligne affichée et retrouve un meilleur extrait dans la scène acceptée', async () => {
     const original = windows[0]!, template = original.entries[0]!;
     const wrong = 'Artus meule cette plaque de métal pour en lisser les bords.';
@@ -185,7 +148,7 @@ describe('preuves dans un lot de vidéos des Frères Poulain', () => {
           preuve: lines[0], sourceIds: ['s1'], ligneGeste: 's1' }] }) };
       const result = await answerByVideo(writer, { model: 'juge', judge: async () => [0.9] }, 0.4,
         'Quand soudent-ils du métal ?', [{ ...original, entries }], (id) => id,
-        { rankedIds: ['s1'], actionTargets: [[{ term: 'métal', forms: ['metal'] }]], operation: gestureOperation(SOUDER) });
+        { rankedIds: ['s1'], operation: gestureOperation(SOUDER) });
       return JSON.parse(result.raw).claims;
     }
     expect(await check([wrong])).toEqual([]);
@@ -227,14 +190,14 @@ describe('preuves dans un lot de vidéos des Frères Poulain', () => {
     }
   });
 
-  it('écarte la mauvaise matière et une alternative seulement envisagée avant le streaming', async () => {
+  it('cite la ligne du geste, signale un état sans auteur et rédige une explication demandée', async () => {
     const original = windows[0]!;
     const first = original.entries[0]!;
     const passage = {
       ...original,
       entries: [
         { ...first, sourceId: 's1', text: 'On découpe le feutre rouge pour le tapis.' },
-        { ...first, sourceId: 's2', text: 'On découpe du coton ici. On aurait pu utiliser du cuir.' },
+        { ...first, sourceId: 's2', text: 'On prépare la table de découpe.' },
         { ...first, sourceId: 's3', text: 'Ces bandes de feutre sont déjà découpées en usine.' },
       ],
     };
@@ -247,7 +210,6 @@ describe('preuves dans un lot de vidéos des Frères Poulain', () => {
       }) };
       const onBatch = vi.fn();
       const { raw } = await answerByVideo(llm, judge, 0.4, question, [passage], (s) => s, {
-        actionTargets: [[{ term: 'feutre', forms: ['feutre'] }, { term: 'cuir', forms: ['cuir'] }]],
         operation: gestureOperation(DECOUPER),
       }, { onBatch });
       return { claims: JSON.parse(raw).claims, onBatch };
@@ -255,9 +217,6 @@ describe('preuves dans un lot de vidéos des Frères Poulain', () => {
     const match = await one(0);
     expect(match.claims[0]).toMatchObject({ sourceIds: ['s1'], preuve: passage.entries[0]!.text });
     expect(match.onBatch).toHaveBeenCalledOnce();
-    const other = await one(1);
-    expect(other.claims).toEqual([]);
-    expect(other.onBatch).not.toHaveBeenCalled();
     expect(match.claims[0].text).toBe(`« ${passage.entries[0]!.text} »`);
     const foreign = await one(0, { ligneGeste: 's999' });
     expect(foreign.claims).toEqual([]);

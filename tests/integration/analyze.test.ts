@@ -3,7 +3,6 @@ import type { Pool } from 'pg';
 import { ingestPaths } from '../../src/core/ingest.js';
 import { analyzeQuestion } from '../../src/core/analyze.js';
 import { repondre } from '../../src/core/answer.js';
-import { mentionsActionTargets } from '../../src/core/requirements.js';
 import { closePool } from '../../src/db/pool.js';
 import type { LlmClient } from '../../src/providers/llm.js';
 import { dbAvailable, fakeLlm, FIXTURES_DIR, getTestPool, resetDatabase, setupDatabase } from './helpers.js';
@@ -88,48 +87,24 @@ function analyst(analysis: Record<string, unknown>): LlmClient & { calls: number
     expect(mentions.routed.route).toBe('lister');
   });
 
-  it('conserve l’analyse fraîche et les groupes de cibles tels que le modèle les lit', async () => {
+  it('conserve l’analyse fraîche d’un appel à l’autre', async () => {
     const question = 'Quand utilisent-ils une ponceuse ou une fraiseuse pneumatique ?';
-    const first = analyst({ route: 'chercher', action: true, generale: true, ciblesGeste: [['ponceuse', 'fraiseuse', 'pneumatique']], passage: 'Premier passage proposé.' });
-    const second = analyst({ route: 'chercher', action: true, generale: true, ciblesGeste: [['ponceuse', 'fraiseuse'], ['pneumatique']], passage: 'Nouveau passage proposé.' });
+    const first = analyst({ route: 'chercher', action: true, generale: true, passage: 'Premier passage proposé.' });
+    const second = analyst({ route: 'chercher', action: true, generale: true, passage: 'Nouveau passage proposé.' });
     const a = await analyzeQuestion(pool, question, first);
     const b = await analyzeQuestion(pool, question, second);
     expect(a.source).toBe('llm');
     expect(b.source).toBe('llm');
     expect(a.hypothetical).toBe('Premier passage proposé.');
     expect(b.hypothetical).toBe('Nouveau passage proposé.');
-    // Aucun dictionnaire d'outils ne corrige la lecture : « X ou Y pneumatique » se groupe comme le modèle le dit.
-    expect(a.actionTargets.map(g => g.map(t => t.term))).toEqual([['ponceuse', 'fraiseuse', 'pneumatique']]);
-    // Lecture par la grammaire seule : « une ponceuse, ou une fraiseuse pneumatique ».
-    expect(b.actionTargets.map(g => g.map(t => t.term))).toEqual([['ponceuse', 'fraiseuse'], ['ponceuse', 'pneumatique']]);
-    expect((await analyzeQuestion(pool, question, null)).actionTargets).toEqual([]);
   });
 
-  it('conserve la cible et le parcours multi-vidéo si le modèle juge précise une question de geste récurrent', async () => {
-    const model = analyst({ route: 'chercher', generale: false, action: true, ciblesGeste: [['bois']] });
+  it('conserve le parcours multi-vidéo si le modèle juge précise une question de geste récurrent', async () => {
+    const model = analyst({ route: 'chercher', generale: false, action: true });
     const repeated = await analyzeQuestion(pool, 'Quand tournent-ils du bois ?', model);
     expect(repeated.routed).toMatchObject({ route: 'chercher', general: true });
-    expect(repeated.actionTargets[0]?.[0]?.term).toBe('bois');
     const particular = await analyzeQuestion(pool, 'Quand tournent-ils du bois pour le pied de lampe ?', model);
     expect(particular.routed).toMatchObject({ route: 'chercher', general: false });
-  });
-
-  it('une cible qui est une catégorie ne s’exige pas mot à mot : consigne avec un geste précis, rien sans geste', async () => {
-    const category = { route: 'chercher', generale: true, action: true, ciblesGeste: [['module']], equivalents: [{ mot: 'module', formes: ['peltier', 'relais'] }] };
-    // Sans geste précis (« utiliser »), la question porte déjà la catégorie : aucune cible à retrouver.
-    const used = await analyzeQuestion(pool, 'Quand utilisent-ils un module ?', analyst(category));
-    expect(used.actionTargets).toEqual([]);
-    // Avec un geste précis, la cible reste une consigne pour le rédacteur, sans contrôle lexical.
-    const soldered = await analyzeQuestion(pool, 'Quand soudent-ils un module ?', analyst({ ...category,
-      geste: { infinitifs: ['souder'], formes: ['soudent'], participes: ['soudé'], noms: ['soudure'] } }));
-    expect(soldered.actionTargets).toHaveLength(1);
-    expect(soldered.actionTargets[0]?.[0]).toMatchObject({ term: 'module', semantic: true });
-    expect(mentionsActionTargets(soldered.actionTargets, ['Ils soudent un circuit.'])).toBe(true);
-    // Un mot précis, sans équivalents, reste exigé.
-    const precise = await analyzeQuestion(pool, 'Quand soudent-ils un module ?', analyst({ ...category, equivalents: [],
-      geste: { infinitifs: ['souder'], formes: ['soudent'], participes: ['soudé'], noms: ['soudure'] } }));
-    expect(mentionsActionTargets(precise.actionTargets, ['Ils soudent un circuit.'])).toBe(false);
-    expect(mentionsActionTargets(precise.actionTargets, ['Ils soudent le module.'])).toBe(true);
   });
 
   it('« quand parlent-ils de X » reste une question générale, jamais un décompte de mentions', async () => {
@@ -206,17 +181,10 @@ function analyst(analysis: Record<string, unknown>): LlmClient & { calls: number
     expect((await analyzeQuestion(pool, 'La première fois qu’ils utilisent une visseuse Ryobi', null)).required).toEqual([]);
   });
 
-  it('conserve des matières alternatives imposées par un geste sans inventer celle proposée par l’analyse', async () => {
-    const answer = await analyzeQuestion(pool, 'Quand découpent-ils du feutre ou du cuir ?', analyst({
-      route: 'chercher', generale: true, action: true, ciblesGeste: [['feutre', 'cuir', 'zinc']],
-    }));
-    expect(answer.actionTargets.map((group) => group.map((term) => term.term))).toEqual([['feutre', 'cuir']]);
-  });
-
-  it('reprend une analyse tronquée une seule fois et conserve la cible du geste', async () => {
+  it('reprend une analyse tronquée une seule fois', async () => {
     const limits: number[] = [];
     const truncated = '{"route":"chercher","motsCles":["module",';
-    const complete = JSON.stringify({ route: 'chercher', generale: true, action: true, ciblesGeste: [['module']] });
+    const complete = JSON.stringify({ route: 'chercher', generale: true, action: true });
     let second = complete;
     const llm: LlmClient = { model: 'analyse simulée', available: async () => true, chat: async (_system, _prompt, options) => {
       limits.push(options?.maxTokens ?? 0);
@@ -225,7 +193,7 @@ function analyst(analysis: Record<string, unknown>): LlmClient & { calls: number
     const question = 'Quand utilisent-ils un module ?';
     const recovered = await analyzeQuestion(pool, question, llm);
     expect(recovered.source).toBe('llm');
-    expect(recovered.actionTargets[0]?.[0]?.term).toBe('module');
+    expect(recovered.routed.general).toBe(true);
     expect(limits).toEqual([400, 800]);
     second = truncated;
     limits.length = 0;

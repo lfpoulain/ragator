@@ -232,8 +232,7 @@ export function buildWritePrompt(
   videos: Array<{ label: string; title: string; publishedAt: string | null; texts: string[] }>,
   corpus: string | null = null,
   requiredTerms: string[] = [],
-  actionTargets: string[][] = [],
-  selectLine = actionTargets.length > 0,
+  selectLine = false,
   scope: 'tout' | 'paroles' | 'visuel' | 'ecran' = 'tout',
 ): string {
   const lines = [...(corpus ? [corpus] : []), `Question : ${question}`, '', `Vidéos (${videos.length}) :`];
@@ -246,11 +245,7 @@ export function buildWritePrompt(
     );
   }
   if (requiredTerms.length) lines.push('', `Détails demandés : ${requiredTerms.join(', ')}. Mets "lienIncertain" à true si les lignes citées ne relient pas le détail demandé à l'objet du geste. Dans ce cas, précise seulement ce qui est établi.`);
-  if (actionTargets.length) {
-    const targets = actionTargets.map((group) => group.join(' ou ')).join(' ET ');
-    lines.push('', `Cible du geste à prouver : ${targets}. Pour chaque vidéo, "ligneGeste" est l'identifiant de la ligne qui montre ou décrit le geste effectué sur la cible, ou "aucune". Recopie un court extrait de cette ligne en "preuve" et inclus son identifiant dans "sourceIds". Une autre matière ou un autre type, même proche, un conseil ou un risque évoqué sans exécution du geste ne répondent pas. Écarte ces vidéos.`);
-  }
-  if (selectLine && !actionTargets.length) lines.push('', 'Pour chaque vidéo, indique dans "ligneGeste" l’identifiant de la ligne qui répond directement à la question, ou "aucune". Recopie quelques mots consécutifs de cette ligne en "preuve".');
+  if (selectLine) lines.push('', 'Pour chaque vidéo, indique dans "ligneGeste" l’identifiant de la ligne qui répond directement à la question, ou "aucune". Recopie quelques mots consécutifs de cette ligne en "preuve".');
   if (selectLine && (scope === 'visuel' || scope === 'ecran')) lines.push(scope === 'ecran' ? 'Choisis la ligne de PLAN qui porte le texte demandé à l’ÉCRAN.' : 'Choisis la ligne de PLAN qui montre le fait demandé.');
   lines.push('', 'Réponds avec une entrée par vidéo, dans le même ordre.');
   return lines.join('\n');

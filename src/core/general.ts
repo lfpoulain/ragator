@@ -6,7 +6,7 @@ import { sourceContainsProof, sourcesForProof, type Claim } from './citations.js
 import { entrySource, type AnswerSource } from './sources.js';
 import { mapConcurrent } from './concurrent.js';
 import type { RequiredTerm } from './analyze.js';
-import { requiredGroups, missingRequiredGroups, mentionsActionTargets, onlyReportsAction } from './requirements.js';
+import { requiredGroups, missingRequiredGroups, onlyReportsAction } from './requirements.js';
 import { tokenizeText } from '../norm/normalize.js';
 import { contentTokens } from '../norm/stopwords.js';
 import type { Scope } from './page.js';
@@ -84,11 +84,10 @@ function operationContext(text: string): string | undefined {
 
 /** Une ligne classée par la recherche, par vidéo. Un résultat de recherche reste une piste si la rédaction échoue. */
 export function retrievedClues(
-  rankedIds: Iterable<string>, sources: ReadonlyMap<string, AnswerSource>, scope: Scope, targets: RequiredTerm[][], limit: number, operation: OperationMatch | null,
+  rankedIds: Iterable<string>, sources: ReadonlyMap<string, AnswerSource>, scope: Scope, limit: number, operation: OperationMatch | null,
 ): Claim[] {
   const ids = [...rankedIds];
-  // Une parole voisine peut porter le matériau qui a déclenché la recherche. La ligne suivante du
-  // même passage peut à elle seule montrer le geste et sa cible. Elle reste une piste en cas de panne.
+  // La ligne suivante du même passage peut à elle seule montrer le geste. Elle reste une piste en cas de panne.
   if (operation) {
     const rankedVideos = new Set(ids.map((id) => sources.get(id)?.videoId));
     const ranked = new Set(ids);
@@ -99,7 +98,6 @@ export function retrievedClues(
   for (const id of ids) {
     const source = sources.get(id);
     if (!source || seen.has(source.videoId) || source.startS === null || !source.excerpt.trim() || !inRequestedScope(source, scope)) continue;
-    if (!mentionsActionTargets(targets, [source.excerpt])) continue;
     if (operation && (!operation.shown(operationText(source)) || operationContext(source.excerpt))) continue;
     seen.add(source.videoId);
     clues.push({ text: `« ${source.excerpt} »`, preuve: source.excerpt, sourceIds: [id], missing: 'passage retrouvé, réponse à la question non vérifiée' });
@@ -110,7 +108,7 @@ export function retrievedClues(
 
 /** Les lignes d'une liste d'usages décrivent ce que les sources montrent, sans ajouter de finalité ni d'acteur. */
 export function usageExcerpt(
-  evidence: AnswerSource[], proof: string, targets: RequiredTerm[][], question: string, scope: Scope,
+  evidence: AnswerSource[], proof: string, question: string, scope: Scope,
 ): { text: string; preuve: string; sources: AnswerSource[]; missing?: string } | null {
   const owner = evidence.find((s) => sourceContainsProof(s, proof));
   if (!owner) return null;
@@ -122,14 +120,8 @@ export function usageExcerpt(
   const gap = (s: AnswerSource) => Math.max(0, (s.startS ?? Infinity) - (anchor.endS ?? anchor.startS ?? 0), (anchor.startS ?? 0) - (s.endS ?? s.startS ?? 0));
   const nearby = allowed.filter((s) => s !== anchor && s.videoId === anchor.videoId && gap(s) <= 30)
     .sort((a, b) => Number(b.kind === 'visuel') - Number(a.kind === 'visuel') || gap(a) - gap(b));
-  const extra = nearby.find((s) => (anchor.kind !== s.kind || !mentionsActionTargets(targets, [anchor.excerpt])) &&
-    mentionsActionTargets(targets, [anchor.excerpt, s.excerpt]));
+  const extra = nearby.find((s) => anchor.kind !== s.kind);
   if (extra) sources.push(extra);
-  if (!mentionsActionTargets(targets, sources.map((s) => s.excerpt))) {
-    const standalone = allowed.find((s) => mentionsActionTargets(targets, [s.excerpt]));
-    if (!standalone) return null;
-    sources.splice(0, sources.length, standalone);
-  }
   const text = sources.map((s) => `« ${s.excerpt.trim()} »`).join(' ');
   // Le passif décrit aussi des objets livrés déjà assemblés. À lui seul, il ne permet pas d'en attribuer la fabrication.
   const describesState = /(?<!\p{L})(?:est|sont|étaient|était|ont été|a été)\s+(?:(?:directement|déjà|solidement|encore|aussi|bien)\s+){0,2}\p{L}+(?:é|i|u|it|int)e?s?(?!\p{L})/iu;
@@ -161,8 +153,6 @@ export async function answerByVideo(
     order?: 'premiere' | 'derniere' | null;
     /** Marques ou modèles imposés par la question. */
     required?: RequiredTerm[];
-    /** Matières ou types explicitement demandés pour le geste ; toute vidéo citée doit les attester. */
-    actionTargets?: RequiredTerm[][];
     /** Lignes à l'origine du classement, à conserver en pistes si la rédaction d'un lot échoue. */
     rankedIds?: Iterable<string>;
     scope?: Scope;
@@ -186,10 +176,10 @@ export async function answerByVideo(
     video.texts.push(renderPassage(window, idOf, false));
     videos.set(window.videoId, video);
   }
-  const { order = null, required = [], actionTargets = [], corpus = null, scope = 'tout' } = options;
+  const { order = null, required = [], corpus = null, scope = 'tout' } = options;
   const operation = options.operation ?? null;
   const groups = requiredGroups(question, required);
-  const quoteUses = (actionTargets.length > 0 || operation !== null) && !/\b(?:pourquoi|comment|expliquez?|expliquent|raison[s]?|dans quel but|dans quel objectif|quel(?:le)?s? (?:effets?|avantages?|cons[eé]quences?))\b/iu.test(question);
+  const quoteUses = operation !== null && !/\b(?:pourquoi|comment|expliquez?|expliquent|raison[s]?|dans quel but|dans quel objectif|quel(?:le)?s? (?:effets?|avantages?|cons[eé]quences?))\b/iu.test(question);
   // Le titre et les autres passages peuvent proposer la vidéo sans justifier la marque à l'instant cité.
   const missingIn = (evidence: AnswerSource[], uncertain: boolean): string | undefined => {
     if (required.length === 0) return undefined;
@@ -200,7 +190,7 @@ export async function answerByVideo(
     const names = missing.map((group) => group.map((r) => `« ${r.term} »`).join(' ou ')).join(', ');
     return `détail absent des lignes citées : ${names}`;
   };
-  const candidates = [...videos.values()].filter((video) => mentionsActionTargets(actionTargets, video.texts));
+  const candidates = [...videos.values()];
   progress.onJudge?.(candidates.length);
   const judged = await judgeInWaves(
     candidates,
@@ -211,19 +201,16 @@ export async function answerByVideo(
   // première / dernière fois qu'ils… » : par date, la vidéo la plus ancienne (ou récente) en tête.
   const byRelevance = judged.filter((video) => video.relevance >= threshold).sort((a, b) => b.relevance - a.relevance);
   const kept = order ? sortByDate(byRelevance, order) : byRelevance;
-  // Le juge a lu le contexte complet. Le rédacteur reçoit les scènes portant la cible et leurs voisins.
-  const forWriting = actionTargets.length || operation ? kept.map((video) => {
-    const gestureEntries = (window: PromptWindow) => operation ? window.entries.filter((entry) => {
+  // Le juge a lu le contexte complet. Le rédacteur reçoit les scènes qui montrent le geste et leurs voisins.
+  const forWriting = operation ? kept.map((video) => {
+    const gestureEntries = (window: PromptWindow) => window.entries.filter((entry) => {
       const source = entrySource(entry, video);
-      return inRequestedScope(source, scope) && operation.shown(operationText(source)) && !operationContext(source.excerpt) && mentionsActionTargets(actionTargets, [source.excerpt]);
-    }) : [];
+      return inRequestedScope(source, scope) && operation.shown(operationText(source)) && !operationContext(source.excerpt);
+    });
     const windowsWithGestures = video.windows.map((window) => ({ window, gestures: gestureEntries(window) }));
     const hasGesture = windowsWithGestures.some(({ gestures }) => gestures.length > 0);
     const focused = windowsWithGestures.flatMap(({ window, gestures }) => {
-      const moments = hasGesture ? gestures : window.entries.filter((entry) => {
-        const norm = tokenizeText(entrySource(entry, video).excerpt).norm;
-        return !actionTargets.length || actionTargets.some((group) => missingRequiredGroups([group], norm).length === 0);
-      });
+      const moments = hasGesture ? gestures : window.entries;
       if (!moments.length) return [];
       const entries = window.entries.filter((e) => moments.some((m) => (e.endS ?? e.startS) >= m.startS - 15 && e.startS <= (m.endS ?? m.startS) + 15));
       return [{ ...window, entries }];
@@ -236,15 +223,10 @@ export async function answerByVideo(
 
   const settings = getConfig().llm;
   const withVeto = settings?.proof ?? false;
-  const selectLine = withVeto || actionTargets.length > 0 || operation !== null || scope === 'visuel' || scope === 'ecran';
+  const selectLine = withVeto || operation !== null || scope === 'visuel' || scope === 'ecran';
   const words = contentTokens(tokenizeText(question).tokens);
   const inScope = (s: AnswerSource) => inRequestedScope(s, scope);
   const requiredTerms = required.map((r) => r.term);
-  // Geste précis sur une cible nommée : une vidéo écartée peut être relue sur le plan qui montre ce geste.
-  const toolUse = quoteUses && operation !== null && actionTargets.length > 0;
-  const directPlan = (source: AnswerSource) => source.kind === 'visuel' && inScope(source) &&
-    operation?.shown(operationText(source)) && !operationContext(source.excerpt) &&
-    mentionsActionTargets(actionTargets, [source.excerpt]) && !missingIn([source], false);
   const labelVideo = (video: Video, label: string) => {
     const sources = new Map<string, AnswerSource>();
     // Le lot peut avoir perdu ses derniers passages pour tenir dans le contexte du rédacteur.
@@ -256,7 +238,7 @@ export async function answerByVideo(
   const readBatch = async (labelled: ReturnType<typeof labelVideo>[], maxTokens: number) => {
     const ids = labelled.flatMap((video) => [...video.sources.keys()]);
     const system = withVeto ? WRITE_SYSTEM_PROMPT_PROOF : WRITE_SYSTEM_PROMPT;
-    const prompt = buildWritePrompt(question, labelled, corpus, requiredTerms, actionTargets.map((group) => group.map((r) => r.term)), selectLine, scope);
+    const prompt = buildWritePrompt(question, labelled, corpus, requiredTerms, selectLine, scope);
     const jsonSchema = writeSchema(labelled.map((v) => v.label), ids, withVeto, requiredTerms.length > 0, selectLine);
     return parseWritten(await llm.chat(system, prompt, { maxTokens, jsonSchema }));
   };
@@ -269,40 +251,11 @@ export async function answerByVideo(
         rows = await readBatch(labelled, WRITE_BATCH_VIDEOS * WRITE_TOKENS_PER_VIDEO);
       }
       if (rows === null) throw new Error('réponse hors du format imposé');
-      // Une seule relecture du lot, sur deux plans autonomes au plus par vidéo explicitement refusée.
       const decisions = new Map(labelled.map((video) => [video.label, rows.find((row) => row.videoId === video.label)]));
-      const reviews = toolUse ? labelled.flatMap((video) => {
-        const first = decisions.get(video.label);
-        if (first?.repond !== false || first.ligneGeste !== 'aucune') return [];
-        const seen = new Set<string>();
-        const windows = video.windows.slice(0, video.texts.length).flatMap((window) => {
-          const entries = window.entries.filter((entry) => {
-            if (seen.size >= 2 || seen.has(entry.sourceId) || entry.uncertainties.length ||
-                !directPlan(video.sources.get(idOf(entry.sourceId))!)) return false;
-            seen.add(entry.sourceId);
-            return true;
-          });
-          return entries.length ? [{ ...window, entries }] : [];
-        });
-        return windows.length ? [labelVideo({ ...video, windows, texts: windows.map((w) => renderPassage(w, idOf, false)) }, video.label)] : [];
-      }) : [];
-      const reviewed = new Map<string, ReturnType<typeof labelVideo>>();
-      if (reviews.length) {
-        // Une panne, une sortie invalide ou un nouveau refus laissent le premier veto en place.
-        const second = await readBatch(reviews, WRITE_BATCH_VIDEOS * WRITE_TOKENS_PER_VIDEO).catch(() => null);
-        for (const video of reviews) {
-          const accepted = second?.find((row) => row.videoId === video.label && row.repond === true && !row.lienIncertain);
-          const line = video.sources.get(accepted?.ligneGeste ?? '');
-          if (!accepted || !line || !accepted.sourceIds.includes(accepted.ligneGeste!) || !sourceContainsProof(line, accepted.preuve ?? '')) continue;
-          decisions.set(video.label, accepted);
-          reviewed.set(video.label, video);
-        }
-      }
       const claims: Claim[] = [];
       let foundQuote = false;
       // L'ordre et la portée des citations sont ceux de l'entrée, même si le rédacteur mélange les vidéos.
-      for (const original of labelled) {
-        const video = reviewed.get(original.label) ?? original;
+      for (const video of labelled) {
         const written = decisions.get(video.label);
         if (!written?.affirmation || written.sourceIds.some((id) => !video.sources.has(id))) continue;
         let proof = written.preuve ?? '';
@@ -313,9 +266,9 @@ export async function answerByVideo(
           const decisive = video.sources.get(chosen);
           if (!decisive) continue;
           // Si la citation a été mal recopiée, seule la ligne d'origine choisie est publiée. L'ID est
-          // fermé, propre à cette vidéo, et la ligne doit elle-même établir la cible.
+          // fermé, propre à cette vidéo, et la ligne doit elle-même porter un mot de la question.
           const norm = ` ${tokenizeText(decisive.excerpt).norm} `;
-          const onTopic = actionTargets.length ? mentionsActionTargets(actionTargets, [decisive.excerpt]) : words.some((word) => norm.includes(` ${word} `));
+          const onTopic = words.some((word) => norm.includes(` ${word} `));
           if (!sourceIds.some((id) => inScope(video.sources.get(id)!)) && onTopic && inScope(decisive) && !onlyReportsAction(decisive.excerpt, question)) {
             sourceIds = [chosen];
             proof = decisive.excerpt;
@@ -324,18 +277,17 @@ export async function answerByVideo(
         }
         if (!sourceIds.length) continue;
         foundQuote = true;
-        if (actionTargets.length && onlyReportsAction(written.affirmation, question)) continue;
         let evidence = sourceIds.map((id) => video.sources.get(id)!);
         if (!evidence.some(inScope)) continue;
         let operationMissing: string | undefined;
         if (operation) {
           const owner = evidence.find((s) => inScope(s) && sourceContainsProof(s, proof));
           if (!owner) continue;
-          const direct = (s: AnswerSource) => inScope(s) && operation.shown(operationText(s)) && mentionsActionTargets(actionTargets, [s.excerpt]);
+          const direct = (s: AnswerSource) => inScope(s) && operation.shown(operationText(s));
           const mentioned = operation.mentioned(operationText(owner));
           operationMissing = operationContext(owner.excerpt) ?? (written.lienIncertain === true ? 'le lien entre le geste et sa cible reste incertain' : undefined);
           if (!direct(owner) && !(operationMissing && mentioned)) {
-            const existing = mentioned ? usageExcerpt([owner], proof, actionTargets, question, scope) : null;
+            const existing = mentioned ? usageExcerpt([owner], proof, question, scope) : null;
             if (existing?.missing) operationMissing = existing.missing;
             else {
               // Une opération effectivement réalisée sur un autre matériau ne peut être corrigée
@@ -356,14 +308,10 @@ export async function answerByVideo(
             text = proof = owner.excerpt;
           }
         }
-        if (!mentionsActionTargets(actionTargets, evidence.map((s) => s.excerpt)) ||
-            !mentionsActionTargets(actionTargets, [text, proof])) continue;
-        const excerpt = quoteUses ? usageExcerpt(evidence, proof, actionTargets, question, scope) : null;
+        const excerpt = quoteUses ? usageExcerpt(evidence, proof, question, scope) : null;
         if (quoteUses && !excerpt) continue;
         const displayed = excerpt?.sources ?? evidence;
-        // Un état décrit à côté du geste dans le même plan peut être au passif.
-        const separateState = toolUse && excerpt?.missing && displayed.length === 1 && directPlan(displayed[0]!);
-        const missing = missingIn(displayed, written.lienIncertain === true) ?? (separateState ? undefined : excerpt?.missing) ?? operationMissing;
+        const missing = missingIn(displayed, written.lienIncertain === true) ?? excerpt?.missing ?? operationMissing;
         claims.push({
           text: excerpt?.text ?? (missing ? `« ${proof} »` : text),
           preuve: excerpt?.preuve ?? proof,
@@ -387,7 +335,7 @@ export async function answerByVideo(
   const claims = written.flatMap((w) => w.claims);
   if (failed.length && options.rankedIds) {
     const unwritten = new Map(failed.flatMap((w) => w.unwritten.map((s) => [s.sourceId, s] as const)));
-    const clues = retrievedClues(options.rankedIds, unwritten, scope, actionTargets, 6, operation)
+    const clues = retrievedClues(options.rankedIds, unwritten, scope, 6, operation)
       .map((clue) => ({ ...clue, sourceIds: clue.sourceIds.map(idOf) }));
     claims.push(...clues);
     if (clues.length) progress.onBatch?.(clues);

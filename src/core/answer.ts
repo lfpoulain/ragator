@@ -7,7 +7,6 @@ import { answerFromScenes } from './scene-memory.js';
 import { chercher, type SearchResult } from './search.js';
 import { rankByVideo } from './video-rank.js';
 import { gestureOperation } from './operation.js';
-import { mentionsActionTargets } from './requirements.js';
 import { timestampedLink } from '../links.js';
 import { analyzeQuestion, type QuestionAnalysis } from './analyze.js';
 import { buildPassages, CorpusChangedError, evidenceBudgetChars } from './passages.js';
@@ -57,7 +56,6 @@ export interface AnswerResult {
     note: string | null;
     /** Marques ou modèles imposés, et objet d'une « première / dernière fois » (parcours chronologique). */
     required: string[];
-    actionTargets: string[][];
     subject: string | null;
     /** Série nommée par la question et ses vidéos (filtre de la recherche). */
     series: { terms: string[]; videoIds: string[] } | null;
@@ -231,16 +229,6 @@ async function gatherSearch(
       ? await expandQuery(pool, question, llm, routed.collection)
       : null;
   const wide = routed.general && input.wide && input.maxEvidence === undefined;
-  const toolUse = wide && routed.scope !== 'ecran' && analysis?.actionTargets.length ? gestureOperation(analysis.gesture) : null;
-  const focusToolScene = toolUse ? (window: SearchResult): SearchResult | undefined => {
-    // Les descriptions complètes et leurs titres seront relus dans le même état du corpus.
-    // Une entrée qui établit déjà le geste dans son propre texte peut guider le cadrage des 90 s.
-    const entry = window.evidence.find((e) =>
-      e.kind === (routed.scope === 'paroles' ? 'parole' : 'visuel') &&
-      e.startS >= window.startS && toolUse.shown(e.text) &&
-      mentionsActionTargets(analysis?.actionTargets ?? [], [e.text]));
-    if (entry) return { ...window, bestEntry: entry, link: timestampedLink(window.videoId, entry.startS) };
-  } : undefined;
   const searchInput: Parameters<typeof chercher>[1] = {
     // Série nommée par la question : la recherche porte sur le reste de la question, dans ses vidéos.
     query: (routed.videoIds && analysis?.series?.query) || question,
@@ -272,7 +260,7 @@ async function gatherSearch(
     if (byVideo) {
       // Recherche par vidéo : une passe profonde, puis les meilleures fenêtres des meilleures vidéos.
       page = await chercher(pool, { ...searchInput, limit: BY_VIDEO_DEPTH }, { ...searchOptions, deep: true });
-      results = rankByVideo(page.data.results, wide ? BY_VIDEO.judged : BY_VIDEO.extractive, focusToolScene);
+      results = rankByVideo(page.data.results, wide ? BY_VIDEO.judged : BY_VIDEO.extractive);
     } else {
       page = await chercher(pool, searchInput, searchOptions);
       results = page.data.results;
@@ -686,7 +674,6 @@ async function answerRouted(pool: Pool, input: AnswerInput, options: AnswerOptio
           keywords: analysis.keywords,
           note: analysis.note,
           required: analysis.required.map((r) => r.term),
-          actionTargets: analysis.actionTargets.map((group) => group.map((r) => r.term)),
           subject: analysis.subject?.term ?? null,
           series: analysis.series ? { terms: analysis.series.terms, videoIds: analysis.series.videoIds } : null,
         }
@@ -833,7 +820,7 @@ async function answerRouted(pool: Pool, input: AnswerInput, options: AnswerOptio
   const undecided = focused && (analysis?.action ?? null) === null;
   const writerFallback = (reason: string, extra: Partial<AnswerResult>): AnswerResult => {
     if (!action || !gathered.rankedIds) return extractive(reason, extra);
-    const clues = retrievedClues(gathered.rankedIds, gathered.sources, routed.scope, analysis?.actionTargets ?? [], mode === 'court' ? 3 : 6, gestureOperation(analysis?.gesture));
+    const clues = retrievedClues(gathered.rankedIds, gathered.sources, routed.scope, mode === 'court' ? 3 : 6, gestureOperation(analysis?.gesture));
     if (!clues.length) return result({ ...extra, answer: REFUSAL, refused: true, sources: [], degraded: true, degradedReason: reason });
     const citedSourceIds = clues.flatMap((clue) => clue.sourceIds);
     return result({
@@ -866,7 +853,6 @@ async function answerRouted(pool: Pool, input: AnswerInput, options: AnswerOptio
         {
           order: routed.order,
           required: analysis?.required ?? [],
-          actionTargets: analysis?.actionTargets ?? [],
           rankedIds: gathered.rankedIds ?? [],
           scope: routed.scope,
           corpus,

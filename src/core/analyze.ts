@@ -9,7 +9,6 @@ import { decideRoute, type RouteProposal } from './route.js';
 import { lexique, resolveTerm } from './resolve.js';
 import { findSeries, withoutSeries, type Series } from './series.js';
 import { mentionsProject } from './projects.js';
-import { actionTargetForms, coordinatedTargets } from './requirements.js';
 import { gestureWords, type Gesture } from './operation.js';
 
 /** Mots-clés gardés au plus (chacun devient une liste lexicale de la fusion). */
@@ -25,10 +24,6 @@ const MAX_REQUIRED = 3;
 export interface RequiredTerm {
   term: string;
   forms: string[];
-  /** Tournures où une forme ne désigne pas la cible : le nom d'un outil (« fer à souder » n'est pas du fer soudé). */
-  except?: string[];
-  /** Catégorie : la cible est une consigne pour le juge et le rédacteur, pas un mot à retrouver. */
-  semantic?: boolean;
 }
 
 export interface QuestionAnalysis {
@@ -47,8 +42,6 @@ export interface QuestionAnalysis {
   note: string | null;
   /** Marques, modèles ou noms propres imposés par la question. */
   required: RequiredTerm[];
-  /** Cibles explicites du geste dans les questions générales ; alternatives au sein d'un groupe. */
-  actionTargets: RequiredTerm[][];
   /** Vocabulaire du geste précis que la question demande d'établir ; `null` sans geste précis. */
   gesture: Gesture | null;
   /** Objet d'une question « première / dernière fois qu'ils… » (parcours chronologique), présent dans le corpus. */
@@ -100,8 +93,6 @@ async function resolveRequired(pool: Pool, terms: string[], corpusVersion: strin
  * Liste fermée de la langue, sans rapport avec le sujet des collections.
  */
 const GENERIC_VERB = /^(?:utilis|reutilis|emplo[iy]|servi?|sert|test|essa[iy]|fai[st]|fass|font|fer[ao]|avoir|avai|ont$|aura|etre|sont$|etai|parl|montr|voir|voi[st]|voy|vu[es]*$|present|evoqu|mentionn|abord|pens|dire|dis|dit|expliqu|possed|regard)/;
-/** Fin d'un dérivé qui qualifie le même mot (pluriel, féminin, adjectif) : « métal » → « métallique ». */
-const DERIVED_ENDING = /^(?:s|x|e|es|ee|ees|ique|iques|eux|euse|euses|ier|iere|iers|ieres|ale|ales|aux)$/;
 
 export async function analyzeQuestion(
   pool: Pool,
@@ -116,7 +107,7 @@ export async function analyzeQuestion(
   const rules = classify(question);
   const fallback = (note: string | null): QuestionAnalysis => {
     return { routed: rules, action: null, projects: [], observed: false, keywords: [], hypothetical: null, source: 'règles', note, required: [],
-      actionTargets: [], gesture: null, subject: null, series: null };
+      gesture: null, subject: null, series: null };
   };
   if (!llm) return fallback(null);
 
@@ -172,16 +163,10 @@ export async function analyzeQuestion(
   const g = analysis.geste;
   const questionWords = ` ${normalized(question)} `;
   // Le modèle propose volontiers un geste pour un verbe général, ou en imagine un que la question ne nomme pas.
-  // Le contrôle ne vaut que pour un geste que la question porte elle-même : son verbe, hors verbes généraux,
-  // ou un outil nommé d'après lui.
+  // Le contrôle ne vaut que pour un geste que la question porte elle-même : son verbe, hors verbes généraux.
   const specific = (word: string) => !GENERIC_VERB.test(normalized(word));
   const proposed: Gesture = { infinitives: g.infinitifs.filter(specific), forms: g.formes.filter(specific), participles: g.participes.filter(specific), nouns: g.noms.filter(specific) };
   const proposedForms = gestureWords(proposed);
-  const sharesStart = (form: string, list: string[]) => list.some((word) => {
-    let shared = 0;
-    while (shared < form.length && shared < word.length && form[shared] === word[shared]) shared += 1;
-    return shared >= 4 && shared >= 0.6 * Math.min(form.length, word.length);
-  });
   // Un verbe pronominal (« se blesser », « se tromper ») dit ce qui arrive au sujet, pas un geste sur une chose.
   // Après un déterminant, le mot est un nom (« une scie ») : l'outil nommé ne dit pas quel geste le passage
   // décrira (on « coupe » à la scie), et l'exiger écartait les bons passages au banc.
@@ -189,40 +174,6 @@ export async function analyzeQuestion(
   const verbInQuestion = gestureWords({ ...proposed, nouns: [] }).some((word) =>
     spaced.includes(` ${word} `) && !new RegExp(` (?:(?:se|s) (?:[a-z]+ ){0,2}|(?:un|une|le|la|les|des|du|de|d|l|au|aux|ce|cette|ces|leur|leurs|sa|son|ses) )${word} `).test(spaced));
   const gesture: Gesture | null = proposedForms.length > 0 && verbInQuestion ? proposed : null;
-  const gestureForms = gestureWords(gesture);
-  const namedAfterGesture = (form: string) => sharesStart(form, gestureForms);
-  const equivalentsOf = (form: string) => analysis.equivalents
-    .filter((e) => { const mot = normalized(e.mot); return mot === form || mot === form + 's' || mot + 's' === form; })
-    .flatMap((e) => e.formes.map(normalized)).filter((f) => f.length > 1 && f.split(' ').length <= 2);
-  // Un groupe d'outils tous nommés d'après le geste est attesté par ce geste. Dans un groupe qui mêle un
-  // outil et une autre contrainte (« X ou Y laser »), le mot de la question reste exigé.
-  const withGesture = (groups: RequiredTerm[][]): RequiredTerm[][] => groups.map((group) =>
-    gestureForms.length && group.every((t) => namedAfterGesture(t.forms[0]!))
-      ? group.map((t) => ({ ...t, forms: [...new Set([...t.forms, ...gestureForms])] })) : group);
-  // Une cible qui est une catégorie (« métal », « matériaux de récupération ») ne se retrouve pas mot à mot :
-  // la liste de ses membres change d'un appel à l'autre, et l'exiger écartait au hasard les bonnes vidéos
-  // (mesuré : 8 à 35 vidéos attendues citées sur 41 selon la liste). Avec un geste précis, elle reste une
-  // consigne pour le rédacteur (« souder du métal » n'est pas souder un circuit) ; sans geste, la question la
-  // porte déjà, et le juge comme le rédacteur la lisent.
-  const isCategory = (t: RequiredTerm) => equivalentsOf(normalized(t.term)).length > 0;
-  const categoryTargets = (groups: RequiredTerm[][]): RequiredTerm[][] => groups.flatMap((group) =>
-    !group.some(isCategory) ? [group] : gesture ? [group.map((t) => ({ ...t, semantic: true }))] : []);
-  const targetable = general && action === true && !order;
-  const actionTargets = targetable ? analysis.ciblesGeste.slice(0, MAX_REQUIRED).map((group) =>
-    group.slice(0, MAX_REQUIRED).map((term) => ({ term, form: normalized(term) }))
-      .filter(({ form }) => form.length > 1 && !STOPWORDS.has(form) && questionWords.includes(` ${form} `))
-      .map(({ term, form }) => {
-        // Dérivés du mot dans le vocabulaire de la collection (« métal » → « métallique ») : une transcription
-        // qualifie plus souvent qu'elle ne nomme. Mots d'au moins cinq lettres : en deçà, le début est trop commun.
-        const derived = form.length >= 5 && !form.includes(' ')
-          ? [...words].filter((w) => w.length > form.length && w.startsWith(form) && DERIVED_ENDING.test(w.slice(form.length).replace(new RegExp(`^${form.at(-1)}(?=.{3})`), ''))).slice(0, 12) : [];
-        const forms = actionTargetForms(form, [...derived, ...equivalentsOf(form)]);
-        // « X à <verbe du geste> » nomme un outil d'après le geste : X n'y est pas la cible.
-        const infinitives = (gesture?.infinitives ?? []).map(normalized).filter(Boolean);
-        const except = forms.flatMap((f) => infinitives.flatMap((inf) => [`${f} a ${inf}`, `${f} de ${inf}`]));
-        return { term, forms, ...(except.length ? { except } : {}) };
-      }),
-  ).filter((group) => group.length > 0) : [];
   // Sujet d'une « première / dernière fois » : seulement s'il existe dans le corpus (sinon, chemin général).
   const subject = analysis.sujet ? ((await resolveRequired(pool, [analysis.sujet], corpusVersion, notes, collection))[0] ?? null) : null;
   // Série nommée par la question : un filtre sur des vidéos, jamais un mot à chercher. Une vidéo citée par
@@ -251,7 +202,6 @@ export async function analyzeQuestion(
     source: 'llm',
     note: notes.length > 0 ? notes.join(' ; ') : null,
     required,
-    actionTargets: targetable ? categoryTargets(withGesture(coordinatedTargets(question, actionTargets))) : [],
     gesture,
     subject: subject && inCorpus(subject.forms[0]!, words) ? subject : null,
     series,
