@@ -255,7 +255,7 @@ Pour voir la progression d’une réponse au fil de l’eau derrière Caddy, ajo
 
 | Rôle | Fournisseurs | Par défaut chez ce fournisseur |
 |---|---|---|
-| Réponses | OpenRouter, OpenAI, Anthropic, local | `openai/gpt-6-luna`, `gpt-6-luna`, `claude-opus-5-5`, Qwen 3.5 9B |
+| Réponses | OpenRouter, OpenAI, Anthropic, local | `openai/gpt-6-luna`, `gpt-6-luna`, `claude-haiku-5-5`, Qwen 3.5 9B |
 | Juge | OpenRouter (modèle de décision au choix), OpenAI (API Decisions), local | `typesafe/jev-1.13`, `gpt-6-luna`, Aplomb 1 |
 | Vecteurs | OpenRouter, local | pplx-embed-v1-4b des deux côtés |
 

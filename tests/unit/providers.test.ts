@@ -23,7 +23,7 @@ describe('fournisseur par rôle', () => {
   it('Anthropic sert les réponses ; le juge vient d’OpenAI, d’OpenRouter (modèle au choix) ou de la machine', () => {
     const keys = env({ OPENROUTER_API_KEY: 'or', OPENAI_API_KEY: 'oa', ANTHROPIC_API_KEY: 'an' });
     const claude = loadConfig(keys, { llmProvider: 'anthropic' });
-    expect(claude.llm).toMatchObject({ api: 'anthropic', apiKey: 'an', model: 'claude-opus-5-5', speculate: false });
+    expect(claude.llm).toMatchObject({ api: 'anthropic', apiKey: 'an', model: 'claude-haiku-5-5', speculate: false });
     expect(claude.judge?.kind).toBe('jev');
     expect(loadConfig(keys, { llmProvider: 'anthropic', judgeProvider: 'openai' }).judge?.kind).toBe('openai');
     expect(loadConfig(keys, { llmProvider: 'anthropic', judgeProvider: 'local', embeddingProvider: 'local' })).toMatchObject({

@@ -42,8 +42,11 @@ export const EMBEDDING_MODEL = 'perplexity/pplx-embed-v1-4b';
 /** API officielle d'OpenAI : réponses (même format que celle d'OpenRouter) et juge (API Decisions). */
 export const OPENAI_BASE_URL = 'https://api.openai.com/v1';
 export const DEFAULT_OPENAI_MODEL = 'gpt-6-luna';
-/** Modèle des réponses par défaut avec l'API d'Anthropic. */
-export const DEFAULT_ANTHROPIC_LLM_MODEL = 'claude-opus-5-5';
+/**
+ * Modèle des réponses par défaut avec l'API d'Anthropic. Haiku : mesuré au niveau de gpt-6-luna sur le banc
+ * (précises, pièges, générales), au même tarif ; Opus coûte quarante fois plus.
+ */
+export const DEFAULT_ANTHROPIC_LLM_MODEL = 'claude-haiku-5-5';
 /** Juge par défaut d'OpenRouter ; un autre modèle de décision se choisit dans Réglages. */
 export const DEFAULT_JUDGE_MODEL = 'typesafe/jev-1.13';
 

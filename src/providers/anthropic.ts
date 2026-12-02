@@ -19,7 +19,7 @@ import { accountRefusal } from './retry.js';
  */
 
 const API_URL = 'https://api.anthropic.com';
-export const DEFAULT_ANTHROPIC_MODEL = 'claude-opus-5-5';
+export const DEFAULT_ANTHROPIC_MODEL = 'claude-haiku-5-5';
 /** Marge de sortie pour la réflexion, au-dessus de la longueur de réponse demandée. */
 const THINKING_HEADROOM_TOKENS = 3000;
 const AVAILABLE_TTL_MS = 5 * 60_000;
