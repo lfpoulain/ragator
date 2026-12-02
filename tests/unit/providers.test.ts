@@ -10,7 +10,7 @@ describe('fournisseur par rôle', () => {
     const base = loadConfig(env({ OPENROUTER_API_KEY: 'or' }), {});
     expect(base.providers).toEqual({ llm: 'openrouter', judge: 'openrouter', embedding: 'openrouter' });
     expect(base.llm).toMatchObject({ api: 'openai', model: 'openai/gpt-6-luna' });
-    expect(base.judge).toMatchObject({ kind: 'jev', label: 'JEV', model: 'typesafe/jev-1.13', threshold: 0.3 });
+    expect(base.judge).toMatchObject({ kind: 'jev', label: 'd1.3-ultra', model: 'liquid/d1.3-ultra', threshold: 0.3 });
   });
 
   it('OpenAI sert les réponses et le juge ; les vecteurs restent ceux du mode', () => {

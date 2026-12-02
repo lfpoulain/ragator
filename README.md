@@ -59,7 +59,7 @@ Une seule instance de Ragator, une seule base. Le mode se choisit dans l'onglet 
 | | 🏠 Local | ☁️ OpenRouter |
 |---|---|---|
 | Réponses et enrichissement | Qwen 3.5 9B (llama.cpp, carte graphique) | `openai/gpt-6-luna` (modifiable) |
-| Juge des questions générales | Aplomb 1 en 4 bits (carte graphique) | `typesafe/jev-1.13` |
+| Juge des questions générales | Aplomb 1 en 4 bits (carte graphique) | `liquid/d1.3-ultra` |
 | Vecteurs | pplx-embed-v1-4b en GGUF Q8 (processeur) | `perplexity/pplx-embed-v1-4b` |
 | Matériel | carte NVIDIA, 16 Go de mémoire vidéo | aucun |
 | Clé | aucune (un jeton Hugging Face, une fois, pour télécharger Aplomb) | clé OpenRouter payante |
@@ -256,7 +256,7 @@ Pour voir la progression d’une réponse au fil de l’eau derrière Caddy, ajo
 | Rôle | Fournisseurs | Par défaut chez ce fournisseur |
 |---|---|---|
 | Réponses | OpenRouter, OpenAI, Anthropic, local | `openai/gpt-6-luna`, `gpt-6-luna`, `claude-haiku-5-5`, Qwen 3.5 9B |
-| Juge | OpenRouter (modèle de décision au choix), OpenAI (API Decisions), local | `typesafe/jev-1.13`, `gpt-6-luna`, Aplomb 1 |
+| Juge | OpenRouter (modèle de décision au choix), OpenAI (API Decisions), local | `liquid/d1.3-ultra`, `gpt-6-luna`, Aplomb 1 |
 | Vecteurs | OpenRouter, local | pplx-embed-v1-4b des deux côtés |
 
 Les vecteurs gardent le même encodeur : changer le fournisseur des réponses ou du juge ne demande aucune réindexation. Avec Claude, la réflexion ne se coupe pas : Ragator demande l’effort le plus bas, et un refus de sécurité est repris par le modèle de repli d’Anthropic quand le modèle choisi le permet. Les seuils du juge sont mesurés pour JEV (0,3), Aplomb (0,4) et OpenAI (0,4 : ses probabilités sont tranchées, le seuil y compte peu entre 0,3 et 0,55). Celui d’un autre modèle de décision par OpenRouter ne l’est pas : `JUDGE_THRESHOLD` le règle.
@@ -372,12 +372,12 @@ flowchart LR
 - **Les citations** renvoient aux lignes numérotées des extraits. Pour les réponses par vidéo, le rédacteur recopie la preuve et Ragator vérifie qu’elle figure dans les lignes de cette vidéo avant de l’afficher.
 - **Les relances de minutage** réutilisent les scènes citées dans le chat. Si la parole et l’image couvrent le même instant dans la même vidéo, Ragator donne un seul lien à cet instant. Si les passages sont distincts, il demande lequel revoir.
 - **Les questions sur un geste** distinguent le geste montré, l’objet utilisé et sa marque. Pour une question précise, si seule une partie est établie, Ragator peut relire une fois les passages voisins et signaler ce qui reste incertain.
-- **Les questions générales** passent par un modèle de *décision* (Aplomb en local, [JEV](https://openrouter.ai/typesafe/jev-1.13) par OpenRouter) qui donne pour chaque vidéo candidate la probabilité qu'elle réponde à la question, prise au mot.
+- **Les questions générales** passent par un modèle de *décision* (Aplomb en local, `liquid/d1.3-ultra` par OpenRouter) qui donne pour chaque vidéo candidate la probabilité qu'elle réponde à la question, prise au mot.
 
 | Rôle | Mode local | Mode OpenRouter |
 |---|---|---|
 | Analyse de la question, rédaction, enrichissement | Qwen 3.5 9B | `openai/gpt-6-luna` (modifiable dans Réglages) |
-| Tri des vidéos des questions générales | Aplomb 1 (seuil 0,4) | `typesafe/jev-1.13` (seuil 0,3) |
+| Tri des vidéos des questions générales | Aplomb 1 (seuil 0,4) | `liquid/d1.3-ultra` (seuil 0,3) |
 | Vecteurs | pplx-embed-v1-4b (GGUF Q8) | `perplexity/pplx-embed-v1-4b` |
 
 Pour aller plus loin : [les chemins de recherche](docs/mecaniques-de-recherche.md) et [le fonctionnement détaillé](docs/fonctionnement.md), de l'indexation à la réponse.

@@ -18,7 +18,7 @@ Réglages. Les chemins sont les mêmes ; les exemples ci-dessous nomment les mod
 | Rôle | Mode local | Mode OpenRouter |
 |---|---|---|
 | Analyse de la question et rédaction | Qwen 3.5 9B | gpt-6-luna |
-| Juge des vidéos (questions générales) | Aplomb 1 (seuil 0,4) | `typesafe/jev-1.13` (seuil 0,3) |
+| Juge des vidéos (questions générales) | Aplomb 1 (seuil 0,4) | `liquid/d1.3-ultra` (seuil 0,3) |
 | Vecteurs | pplx-embed-v1-4b (GGUF Q8) | `perplexity/pplx-embed-v1-4b` |
 
 Tous les chemins acceptent une **collection** (une chaîne YouTube, voir

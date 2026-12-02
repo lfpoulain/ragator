@@ -12,7 +12,7 @@ avec des modèles différents :
 | Rôle | Mode local (sur la machine) | Mode OpenRouter (API) |
 |---|---|---|
 | Analyse et rédaction | Qwen 3.5 9B (llama-server, carte graphique) | gpt-6-luna |
-| Juge de pertinence (questions générales) | Aplomb 1 en 4 bits (carte graphique), seuil 0,4 | `typesafe/jev-1.13`, seuil 0,3 |
+| Juge de pertinence (questions générales) | Aplomb 1 en 4 bits (carte graphique), seuil 0,4 | `liquid/d1.3-ultra`, seuil 0,3 |
 | Vecteurs | pplx-embed-v1-4b en GGUF Q8 (llama-server, processeur) | `perplexity/pplx-embed-v1-4b` |
 
 Le texte ci-dessous cite surtout les modèles OpenRouter (luna, JEV) ; en mode local, Qwen et Aplomb
@@ -237,7 +237,8 @@ doit repérer 40 vidéos dans un long contexte en oublie. D'où trois temps :
    (~1 s), puis les vidéos classées par score cumulé à rendement décroissant (1,
    0,25, 0,06… pour leurs meilleures fenêtres), 2 passages chacune. Un sujet
    large en donne 200 à 300 candidates.
-2. **JEV** (`src/providers/judge.ts`) répond pour chaque vidéo, en parallèle, à
+2. **Le juge** (`src/providers/judge.ts` ; par OpenRouter `liquid/d1.3-ultra`, qui a remplacé JEV après mesure : autant
+   de vidéos attendues gardées au même seuil, 6 à 7 points de précision en plus) répond pour chaque vidéo, en parallèle, à
    « ces extraits répondent-ils à la question, prise au mot ? » et rend une
    probabilité calibrée. Comme le recommande sa documentation, la question et
    ses critères sont en anglais (sa langue d'entraînement principale), avec une

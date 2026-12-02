@@ -17,7 +17,7 @@ describe('configuration', () => {
     expect(config.llm).toMatchObject({ model: 'openai/gpt-6-luna', apiKey: 'sk-or-test', parallel: 16, contextTokens: 32_768, proof: false });
     expect(config.embedding).toMatchObject({ model: EMBEDDING_MODEL, apiKey: 'sk-or-test', batchSize: 64, parallel: 4 });
     expect(config.mode).toBe('openrouter');
-    expect(config.judge).toMatchObject({ kind: 'jev', model: 'typesafe/jev-1.13', apiKey: 'sk-or-test', parallel: 32, threshold: 0.3 });
+    expect(config.judge).toMatchObject({ kind: 'jev', model: 'liquid/d1.3-ultra', apiKey: 'sk-or-test', parallel: 32, threshold: 0.3 });
     expect(loadConfig({ OPENROUTER_API_KEY: 'k', JUDGE_THRESHOLD: '0.5' }).judge!.threshold).toBe(0.5);
     expect(() => loadConfig({ OPENROUTER_API_KEY: 'k', JUDGE_THRESHOLD: '2' })).toThrow('JUDGE_THRESHOLD');
   });

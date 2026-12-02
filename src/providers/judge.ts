@@ -5,12 +5,11 @@ import { configuredFetch, type ModelFetch } from './configured-fetch.js';
 import type { Pool } from 'pg';
 
 /**
- * Juge de pertinence des questions générales : JEV (TypeSafe), un modèle de
- * DÉCISION servi par l'endpoint Decisions d'OpenRouter, pas un modèle de texte.
+ * Juge de pertinence des questions générales : un modèle de DÉCISION servi par l'endpoint Decisions
+ * d'OpenRouter (par défaut liquid/d1.3-ultra ; JEV de TypeSafe avant lui), pas un modèle de texte.
  * Pour chaque vidéo candidate, il rend la probabilité calibrée que ses extraits
  * répondent à la question ; le code garde celles au-dessus du seuil
- * (`JUDGE_THRESHOLD`). Version figée (`typesafe/jev-1.13`), facturée à l'entrée
- * seulement (0,042 $ le million de tokens) : ~0,00006 $ la décision, ~0,25 s.
+ * (`JUDGE_THRESHOLD`). Facturé à l'entrée seulement : environ 0,0001 $ la décision.
  */
 export interface RelevanceJudge {
   readonly model: string;
@@ -142,11 +141,11 @@ interface JudgeOptions {
   request?: ModelFetch;
 }
 
-/** JEV via OpenRouter (`POST /api/alpha/decisions`) : une décision oui/non (« noul ») par vidéo. */
+/** Modèle de décision via OpenRouter (`POST /api/alpha/decisions`, format de JEV) : une décision oui/non (« noul ») par vidéo. */
 export function jevJudge(options: JudgeOptions & { apiKey: string; model: string }): RelevanceJudge {
   const { model } = options;
   return decisionJudge({
-    label: 'JEV',
+    label: /\/jev\b/i.test(model) ? 'JEV' : model.replace(/^.*\//, ''),
     model,
     url: `${options.baseUrl.replace(/\/+$/, '')}/alpha/decisions`,
     headers: { Authorization: `Bearer ${options.apiKey}` },

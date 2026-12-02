@@ -48,7 +48,7 @@ export const DEFAULT_OPENAI_MODEL = 'gpt-6-luna';
  */
 export const DEFAULT_ANTHROPIC_LLM_MODEL = 'claude-haiku-5-5';
 /** Juge par défaut d'OpenRouter ; un autre modèle de décision se choisit dans Réglages. */
-export const DEFAULT_JUDGE_MODEL = 'typesafe/jev-1.13';
+export const DEFAULT_JUDGE_MODEL = 'liquid/d1.3-ultra';
 
 /** Un modèle derrière l'API d'OpenRouter (compatible OpenAI). */
 export interface Endpoint {
@@ -253,7 +253,9 @@ function openRouterModels(env: NodeJS.ProcessEnv, stored: StoredSettings): Model
     // 32 décisions à la fois : au-delà, aucun gain mesuré.
     judge: (() => {
       const judgeModel = stored.judgeModel?.trim() || env.OPENROUTER_JUDGE_MODEL?.trim() || DEFAULT_JUDGE_MODEL;
-      // Le seuil de 0,3 est réglé sur JEV : un autre modèle de décision peut demander le sien (JUDGE_THRESHOLD).
+      // Seuil de 0,3 : mesuré au banc avec liquid/d1.3-ultra (20 questions générales, deux passages), il garde autant de
+      // vidéos attendues que JEV au même seuil, avec 6 à 7 points de précision en plus. Un autre modèle de décision peut
+      // demander le sien (JUDGE_THRESHOLD).
       return { kind: 'jev' as const, label: /\/jev\b/i.test(judgeModel) ? 'JEV' : judgeModel.replace(/^.*\//, ''), baseUrl: 'https://openrouter.ai/api', apiKey, model: judgeModel,
         parallel: 32, threshold: probabilityFromEnv('JUDGE_THRESHOLD', stored.judgeThreshold ?? env.JUDGE_THRESHOLD, 0.3) };
     })(),
