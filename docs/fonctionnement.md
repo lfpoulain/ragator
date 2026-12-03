@@ -302,8 +302,10 @@ L'analyse de la question fournit le sujet (« scie circulaire ») et les exigenc
 
 Toute étape indisponible dégrade la réponse sans l'empêcher, et la raison est
 rendue (`degradedReason`). Une saturation passagère (429, 5xx) est d'abord
-réessayée : deux fois en quelques secondes pour luna et JEV, plus longuement
-pour l'encodeur pendant l'indexation. Ensuite : pas de clé ou encodeur
+réessayée : deux fois en quelques secondes pour le LLM et le juge, plus longuement
+pour l'encodeur pendant l'indexation. Quand le fournisseur bride le juge (429),
+toutes ses décisions en cours attendent ensemble (1, 3, 8 puis 15 s, ou le délai
+demandé par le fournisseur) et repartent moitié moins nombreuses à la fois. Ensuite : pas de clé ou encodeur
 injoignable → recherche lexicale seule ; LLM en erreur → **réponse extractive** (les meilleurs extraits,
 cités, sans rédaction) ; JEV en erreur → le parcours chronologique cède la place au
 chemin général, puis extractif pour les questions générales ; lot de rédaction en

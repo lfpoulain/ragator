@@ -1,6 +1,5 @@
 import { getConfig } from '../config.js';
 import { mapConcurrent } from '../core/concurrent.js';
-import { fetchRetrying } from './retry.js';
 import { configuredFetch, type ModelFetch } from './configured-fetch.js';
 import type { Pool } from 'pg';
 
@@ -79,8 +78,16 @@ export const JUDGE_CRITERIA_LOCAL = {
 /** Extraits envoyés au juge au plus par vidéo (le coût et la latence suivent la longueur). */
 const MAX_VIDEO_CHARS = 6000;
 const TIMEOUT_MS = 30_000;
-/** 32 décisions simultanées : un 429 passager ne doit pas faire perdre une vidéo. */
+/** Panne passagère du serveur (5xx) : deux nouveaux essais en quelques secondes. */
 const RETRY_DELAYS_MS = [1_000, 3_000];
+/**
+ * Fournisseur qui bride (429) : attentes plus longues, communes à toutes les décisions en cours. Mesuré le
+ * 03/12 sur liquid/d1.3-ultra : le bridage dure plusieurs secondes et deux essais rapprochés ne suffisaient
+ * pas, la réponse retombait sur des extraits bruts.
+ */
+const BUSY_DELAYS_MS = [1_000, 3_000, 8_000, 15_000];
+/** Attente demandée par le fournisseur (Retry-After) acceptée au plus. */
+const MAX_RETRY_AFTER_MS = 30_000;
 
 function clip(text: string): string {
   return text.length > MAX_VIDEO_CHARS ? `${text.slice(0, MAX_VIDEO_CHARS)}\n…` : text;
@@ -95,30 +102,107 @@ interface DecisionEndpoint {
   body: (question: string, video: { title: string; text: string }) => Record<string, unknown>;
   parallel: number;
   retryDelaysMs: number[];
+  /** Attentes après un 429, une par nouvel essai. */
+  busyDelaysMs: number[];
   request: ModelFetch;
   /** Probabilité lue dans la réponse ; `undefined` : réponse sans probabilité. Défaut : format de JEV. */
   read?: (body: unknown) => number | undefined;
 }
 
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Frein commun aux décisions d'un juge. Un 429 concerne le compte, pas une vidéo : toutes les décisions
+ * attendent ensemble, et moitié moins partent à la fois ensuite ; le débit remonte d'un cran toutes les
+ * huit réussites. Sans lui, 32 décisions réessayaient chacune de leur côté et entretenaient le bridage.
+ */
+function createBrake(parallel: number) {
+  let limit = Math.max(1, parallel);
+  let active = 0;
+  let pausedUntil = 0;
+  let streak = 0;
+  const waiting: Array<() => void> = [];
+  // Les décisions réveillées repassent par l'entrée : une pause décidée entre-temps les retient aussi.
+  const wake = () => {
+    for (const resume of waiting.splice(0, Math.max(0, limit - active))) resume();
+  };
+  return {
+    async enter(): Promise<void> {
+      for (;;) {
+        for (let wait = pausedUntil - Date.now(); wait > 0; wait = pausedUntil - Date.now()) await sleep(wait);
+        if (active < limit) {
+          active += 1;
+          return;
+        }
+        await new Promise<void>((resolve) => waiting.push(resolve));
+      }
+    },
+    leave(): void {
+      active -= 1;
+      wake();
+    },
+    /** Le fournisseur bride : pause commune ; le débit n'est réduit qu'une fois par pause. */
+    slow(ms: number): void {
+      const now = Date.now();
+      if (now >= pausedUntil) limit = Math.max(1, Math.floor(limit / 2));
+      streak = 0;
+      pausedUntil = Math.max(pausedUntil, now + ms);
+    },
+    ok(): void {
+      streak += 1;
+      if (streak >= 8 && limit < parallel) {
+        limit += 1;
+        streak = 0;
+        wake();
+      }
+    },
+  };
+}
+
+/** Attente demandée par l'en-tête Retry-After (en secondes), bornée ; absente ou illisible : `undefined`. */
+function retryAfterMs(response: Response): number | undefined {
+  const seconds = Number(response.headers.get('retry-after'));
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, MAX_RETRY_AFTER_MS) : undefined;
+}
+
 /** Une décision oui/non (« noul ») par vidéo, sur une API au format de JEV. */
 function decisionJudge(endpoint: DecisionEndpoint): RelevanceJudge {
   const usage = { calls: 0, cost: 0 };
+  const brake = createBrake(endpoint.parallel);
+  /** `init` est refait à chaque essai : le délai d'expiration repart de zéro. */
+  const send = async (init: () => RequestInit): Promise<Response> => {
+    for (let busy = 0, failed = 0; ; ) {
+      await brake.enter();
+      let response: Response;
+      try {
+        response = await endpoint.request(endpoint.url, init());
+      } finally {
+        brake.leave();
+      }
+      if (response.ok) {
+        brake.ok();
+        return response;
+      }
+      const wait = response.status === 429 ? endpoint.busyDelaysMs[busy++] : response.status >= 500 ? endpoint.retryDelaysMs[failed++] : undefined;
+      if (wait === undefined) return response;
+      // Corps abandonné : libère la connexion avant le prochain essai.
+      const pause = response.status === 429 ? Math.max(wait, retryAfterMs(response) ?? 0) : wait;
+      await response.body?.cancel().catch(() => {});
+      if (response.status === 429) brake.slow(pause);
+      else await sleep(pause);
+    }
+  };
   return {
     model: endpoint.model,
     usage,
     judge: (question, videos) =>
       mapConcurrent(videos, endpoint.parallel, async (video) => {
-        const response = await fetchRetrying(
-          endpoint.url,
-          () => ({
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...endpoint.headers },
-            body: JSON.stringify(endpoint.body(question, video)),
-            signal: AbortSignal.timeout(TIMEOUT_MS),
-          }),
-          endpoint.retryDelaysMs,
-          endpoint.request,
-        );
+        const response = await send(() => ({
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...endpoint.headers },
+          body: JSON.stringify(endpoint.body(question, video)),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        }));
         if (!response.ok) throw new Error(`${endpoint.label} HTTP ${response.status} : ${(await response.text()).slice(0, 200)}`);
         const body = (await response.json()) as { answers?: { decision?: { noul?: number } }; usage?: { cost?: number } };
         usage.calls += 1;
@@ -138,6 +222,8 @@ interface JudgeOptions {
   /** Décisions à la fois (1 par défaut). */
   parallel?: number;
   retryDelaysMs?: number[];
+  /** Attentes après un 429 ; par défaut celles de `retryDelaysMs` s'il est donné, sinon plus longues. */
+  busyDelaysMs?: number[];
   request?: ModelFetch;
 }
 
@@ -152,6 +238,7 @@ export function jevJudge(options: JudgeOptions & { apiKey: string; model: string
     body: (question, video) => ({ model, state: { question, video_title: video.title, excerpts: clip(video.text) }, questions: QUESTIONS }),
     parallel: options.parallel ?? 1,
     retryDelaysMs: options.retryDelaysMs ?? RETRY_DELAYS_MS,
+    busyDelaysMs: options.busyDelaysMs ?? options.retryDelaysMs ?? BUSY_DELAYS_MS,
     request: options.request ?? fetch,
   });
 }
@@ -175,6 +262,7 @@ export function localJudge(options: JudgeOptions): RelevanceJudge {
     }),
     parallel: options.parallel ?? 1,
     retryDelaysMs: options.retryDelaysMs ?? RETRY_DELAYS_MS,
+    busyDelaysMs: options.busyDelaysMs ?? options.retryDelaysMs ?? BUSY_DELAYS_MS,
     request: options.request ?? fetch,
   });
 }
@@ -213,6 +301,7 @@ export function openAiJudge(options: JudgeOptions & { apiKey: string; model: str
     },
     parallel: options.parallel ?? 1,
     retryDelaysMs: options.retryDelaysMs ?? RETRY_DELAYS_MS,
+    busyDelaysMs: options.busyDelaysMs ?? options.retryDelaysMs ?? BUSY_DELAYS_MS,
     request: options.request ?? fetch,
   });
 }

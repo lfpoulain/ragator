@@ -385,6 +385,7 @@ Une étape indisponible dégrade la réponse sans l'empêcher, et la raison est 
 | Panne | Repli |
 |---|---|
 | Saturation passagère (429, 5xx) | nouvelle tentative, deux fois en quelques secondes |
+| Juge bridé par le fournisseur (429) | pause commune à toutes les décisions (1, 3, 8 puis 15 s), puis moitié moins de décisions à la fois |
 | Pas de clé, ou encodeur injoignable | recherche par mots seule |
 | LLM en erreur | réponse extractive : les meilleurs extraits, cités, sans rédaction |
 | Juge en erreur | parcours chronologique abandonné pour le chemin 3 ; si le juge reste en panne, réponse extractive |
