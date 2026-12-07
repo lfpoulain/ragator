@@ -14,7 +14,7 @@ import { guestHourlySetting, getConfig, loadConfig, MODES, PROJECT_ROOT, type Mo
 import { checkOpenAiKey, checkOpenRouterKey, localStatus, PROVIDER_KEYS, publicSettings, readStoredSettings, saveSettings, type ProviderKey, type SettingKey } from '../settings.js';
 import { checkAnthropicKey } from '../providers/anthropic.js';
 import { createAdmin } from './admin.js';
-import { gatewayConfig, groupPrefix, guestIdentity, isGatewayRequest, peerAddress } from './gateway.js';
+import { gatewayConfig, groupPrefix, guestIdentity, isGatewayRequest, isTrustedPeer, peerAddress, trustedNetworks } from './gateway.js';
 import { createAuthThrottle, createGuestLimiter } from './limits.js';
 
 /** Page de l'interface (recherche et administration), autonome : HTML, CSS et JS dans un seul fichier. */
@@ -265,6 +265,8 @@ export function createWebServer(
   if (requiresPassword && !passwordNow()?.trim()) {
     throw new Error('Accès réseau : définir RAGATOR_PASSWORD ou enregistrer un mot de passe depuis une installation locale avant de publier le port.');
   }
+  // Réseaux d'où l'interface s'ouvre sans mot de passe ; le mot de passe reste exigé au démarrage pour tous les autres.
+  const trusted = trustedNetworks(process.env);
   const admin = createAdmin(pool, options.corpusDir === undefined ? {} : { corpusDir: options.corpusDir });
   if (options.updateOnStart) admin.startUpdate();
   let asking = 0;
@@ -371,7 +373,7 @@ export function createWebServer(
           const ok = await pool.query('SELECT 1').then(() => true, () => false);
           return send(res, ok ? 200 : 503, { ok });
         }
-        if (password && !passwordOk(req.headers.authorization, password)) {
+        if (password && !isTrustedPeer(req, trusted) && !passwordOk(req.headers.authorization, password)) {
           // Un mauvais mot de passe (pas une simple absence) : réponse de plus en plus tardive pour cette adresse.
           if (req.headers.authorization !== undefined) {
             const address = peerAddress(req);
@@ -483,7 +485,10 @@ export function createWebServer(
 
         // Réglages : mode (local ou OpenRouter), clé OpenRouter (vérifiée avant d'être enregistrée), modèle
         // des réponses, serveurs locaux et jeton Hugging Face du juge local, mot de passe.
-        if (req.method === 'GET' && url.pathname === '/api/settings') return send(res, 200, settingsView());
+        if (req.method === 'GET' && url.pathname === '/api/settings') {
+          // L'adresse vue par Ragator : c'est elle qui est comparée à RAGATOR_TRUSTED_NETWORKS.
+          return send(res, 200, { ...settingsView(), access: { peer: peerAddress(req), trusted: isTrustedPeer(req, trusted), networksSet: trusted !== null } });
+        }
         if (gateway.origin && req.method === 'GET' && url.pathname === '/api/gateway') {
           return send(res, 200, { origin: gateway.origin ?? null, secretSet: !!gateway.secret, trusted: gateway.trusted,
             peersSet: gateway.peers !== null, lastPeer: gatewayPeer,

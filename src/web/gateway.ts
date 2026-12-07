@@ -22,8 +22,8 @@ function inList(list: BlockList, address: string): boolean {
 
 const privateAddress = (address: string) => inList(privateNet, address);
 
-/** `RAGATOR_GATEWAY_PEERS` : adresses ou plages CIDR d'où la passerelle se connecte (son adresse Tailscale). */
-function peerList(value: string | undefined): BlockList | null {
+/** Liste d'adresses ou de plages CIDR séparées par des virgules ; `privateOnly` refuse tout ce qui déborde des réseaux privés. */
+function peerList(value: string | undefined, name = 'RAGATOR_GATEWAY_PEERS', privateOnly = false): BlockList | null {
   const entries = (value ?? '').split(',').map((v) => v.trim()).filter(Boolean);
   if (!entries.length) return null;
   const list = new BlockList();
@@ -32,12 +32,33 @@ function peerList(value: string | undefined): BlockList | null {
     const family = isIP(address) === 6 ? 'ipv6' : isIP(address) === 4 ? 'ipv4' : null;
     const prefix = bits === undefined ? null : Number(bits);
     if (!family || (prefix !== null && (!/^\d{1,3}$/.test(bits!) || prefix > (family === 'ipv4' ? 32 : 128)))) {
-      throw new Error('RAGATOR_GATEWAY_PEERS attend des adresses IP ou des plages CIDR séparées par des virgules.');
+      throw new Error(`${name} attend des adresses IP ou des plages CIDR séparées par des virgules.`);
+    }
+    // Une plage plus large que le plus grand réseau privé de sa famille couvrirait des adresses publiques.
+    if (privateOnly && (!privateAddress(address) || (prefix !== null && prefix < (family === 'ipv4' ? 8 : 7)))) {
+      throw new Error(`${name} n'accepte que des adresses ou des plages de réseau privé (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7…).`);
     }
     if (prefix === null) list.addAddress(address, family);
     else list.addSubnet(address, prefix, family);
   }
   return list;
+}
+
+/**
+ * `RAGATOR_TRUSTED_NETWORKS` : réseaux privés d'où l'interface s'ouvre sans mot de passe (le réseau local de la
+ * maison). Le mot de passe reste exigé partout ailleurs, et au démarrage.
+ */
+export function trustedNetworks(env: NodeJS.ProcessEnv): BlockList | null {
+  return peerList(env.RAGATOR_TRUSTED_NETWORKS, 'RAGATOR_TRUSTED_NETWORKS', true);
+}
+
+/**
+ * La requête vient-elle directement d'un réseau de confiance ? Une requête relayée (en-têtes de proxy) ne compte
+ * pas : l'adresse vue serait celle du relais, pas celle de la personne.
+ */
+export function isTrustedPeer(req: Pick<IncomingMessage, 'headers'> & Peer, trusted: BlockList | null): boolean {
+  if (!trusted || !inList(trusted, req.socket.remoteAddress ?? '')) return false;
+  return !Object.keys(req.headers).some((k) => /^(forwarded|via|x-forwarded-|x-real-ip$)/.test(k));
 }
 
 export function gatewayConfig(env: NodeJS.ProcessEnv) {

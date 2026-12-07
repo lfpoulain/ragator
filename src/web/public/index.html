@@ -1344,7 +1344,9 @@ function showSettings(st) {
   $('hourly').value = st.behaviour.guestHourlySet ? String(st.behaviour.guestHourly) : '';
   $('judge-model').placeholder = st.defaults.judgeModel;
   $('judge-model').value = st.judgeModel === st.defaults.judgeModel ? '' : st.judgeModel;
-  $('pw-state').textContent = st.password.set ? 'Mot de passe défini.' : 'Aucun mot de passe.';
+  $('pw-state').textContent = (st.password.set ? 'Mot de passe défini.' : 'Aucun mot de passe.')
+    + (st.access && st.password.set ? ' Vous êtes connecté depuis ' + st.access.peer + (st.access.trusted ? ', un réseau de confiance : aucun mot de passe demandé.'
+      : st.access.networksSet ? ', hors des réseaux de confiance (RAGATOR_TRUSTED_NETWORKS).' : '.') : '');
   $('pw-clear').hidden = !(st.password.set && st.password.source === 'interface');
   const missing = st.mode === null ? 'Aucun mode choisi (local ou OpenRouter) : seule la recherche par mots fonctionne.'
     : st.mode === 'openrouter' && !k.set ? 'Mode OpenRouter sans clé : seule la recherche par mots fonctionne.' : '';
