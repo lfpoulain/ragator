@@ -32,6 +32,18 @@ const collection = z
   .optional()
   .describe('Restreindre à une chaîne du corpus : identifiant ou nom d’une collection (voir l’outil stats). Défaut : toutes.');
 
+/**
+ * Consignes transmises au client à la connexion : le corpus peut réunir plusieurs chaînes, et le paramètre
+ * `collection` est facultatif. Sans elles, le client cherche partout sans le dire.
+ */
+export const INSTRUCTIONS = [
+  'Ragator cherche dans les transcriptions et les descriptions visuelles de vidéos YouTube, avec des liens horodatés.',
+  'Le corpus peut réunir plusieurs chaînes (collections). Appelle d’abord l’outil stats pour connaître les collections et leur identifiant.',
+  'Si la question nomme une chaîne ou ses auteurs, passe son identifiant dans le paramètre collection de chaque recherche.',
+  'Si la question ne précise pas de chaîne et que le corpus en compte plusieurs, demande laquelle avant de chercher, sauf si la personne veut clairement chercher partout ; dans ce cas, indique dans la réponse que la recherche porte sur toutes les chaînes.',
+  'Garde la même collection pour les questions suivantes de la conversation, sauf si la personne en change.',
+].join(' ');
+
 function clip(text: string, max = EXCERPT_CHARS): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
@@ -64,7 +76,7 @@ async function run(work: () => Promise<unknown>): Promise<CallToolResult> {
 }
 
 export function createRagatorServer(pool: Pool, options: { embedder?: EmbeddingClient | null } = {}): McpServer {
-  const server = new McpServer({ name: 'ragator', version: '0.1.0' });
+  const server = new McpServer({ name: 'ragator', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   const searchOptions = options.embedder === undefined ? {} : { embedder: options.embedder };
 
   server.registerTool(
