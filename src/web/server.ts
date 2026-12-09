@@ -16,6 +16,7 @@ import { checkAnthropicKey } from '../providers/anthropic.js';
 import { createAdmin } from './admin.js';
 import { gatewayConfig, groupPrefix, guestIdentity, isGatewayRequest, isTrustedPeer, peerAddress, trustedNetworks } from './gateway.js';
 import { createAuthThrottle, createGuestLimiter } from './limits.js';
+import { createMcpHttp, serveMcp } from '../mcp/http.js';
 
 /** Page de l'interface (recherche et administration), autonome : HTML, CSS et JS dans un seul fichier. */
 const PAGE = join(PROJECT_ROOT, 'src', 'web', 'public', 'index.html');
@@ -268,6 +269,7 @@ export function createWebServer(
   // Réseaux d'où l'interface s'ouvre sans mot de passe ; le mot de passe reste exigé au démarrage pour tous les autres.
   const trusted = trustedNetworks(process.env);
   const admin = createAdmin(pool, options.corpusDir === undefined ? {} : { corpusDir: options.corpusDir });
+  const mcp = createMcpHttp(pool);
   if (options.updateOnStart) admin.startUpdate();
   let asking = 0;
   const gateway = gatewayConfig(process.env);
@@ -389,6 +391,12 @@ export function createWebServer(
         }
         if (req.method === 'POST' && !(req.headers['content-type'] ?? '').startsWith('application/json')) {
           return send(res, 415, { error: 'JSON attendu' });
+        }
+        // Serveur MCP en HTTP, pour Claude Code, Claude Desktop, Cursor… sur le réseau local ou avec le mot de passe.
+        // Un navigateur annonce son origine : refusée, pour qu'aucune page web ne puisse appeler les outils.
+        if (url.pathname === '/mcp') {
+          if (req.headers.origin !== undefined) return send(res, 403, { error: 'Origine refusée.' });
+          return await serveMcp(mcp, req, res);
         }
         if (req.method === 'GET' && url.pathname === '/') return sendPage(res, pages().main);
         // La destination est décidée ici, y compris pour une ancienne page encore ouverte après une bascule.
@@ -560,5 +568,8 @@ export function createWebServer(
         send(res, 500, { error: err instanceof Error ? err.message : String(err) });
       }
     })();
-  }).once('close', admin.close);
+  }).once('close', () => {
+    admin.close();
+    void mcp.close();
+  });
 }

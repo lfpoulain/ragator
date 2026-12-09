@@ -291,7 +291,17 @@ La ligne de commande et le serveur MCP utilisent le mode et les réglages choisi
 
 ### Serveur MCP
 
-Ragator expose six outils de consultation à un client IA (Claude Desktop, Claude Code, Cursor…). Le client rédige la réponse à partir des passages et des liens horodatés renvoyés par ces outils. Dans la configuration MCP du client :
+Ragator expose six outils de consultation à un client IA (Claude Desktop, Claude Code, Cursor…). Le client rédige la réponse à partir des passages et des liens horodatés renvoyés par ces outils.
+
+**En HTTP**, sur l'adresse de l'interface, au chemin `/mcp`. Les règles d'accès sont celles de l'interface : aucun mot de passe depuis un réseau de `RAGATOR_TRUSTED_NETWORKS`, le mot de passe en HTTP Basic partout ailleurs. Toute requête envoyée par une page web (en-tête `Origin`) est refusée.
+
+```bash
+claude mcp add --transport http ragator http://192.168.1.20:3210/mcp
+# hors des réseaux de confiance :
+claude mcp add --transport http ragator http://192.168.1.20:3210/mcp --header "Authorization: Basic $(printf 'ragator:MOT_DE_PASSE' | base64)"
+```
+
+**En stdio**, sur la machine de Ragator, ou par `ssh` vers elle :
 
 ```json
 {
