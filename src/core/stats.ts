@@ -39,7 +39,7 @@ export interface StatsData {
    * dont un fichier de commentaires est ingéré, la collecte la plus récente, et les vecteurs qui restent à
    * calculer (hors de `embeddings`, qui décrit l'index des vidéos).
    */
-  comments: { total: number; videos: number; lastFetchedAt: string | null; pendingVectors: number };
+  comments: { total: number; videos: number; lastFetchedAt: string | null; pendingVectors: number; pendingLabels: number };
 }
 
 /** État du corpus indexé, ou d'une seule collection (chaîne YouTube). */
@@ -94,9 +94,10 @@ export function stats(pool: Pool, options: { collection?: string | null } = {}):
        FROM ${ofVideo('chunks')}`,
       params,
     );
-    const { rows: commentRows } = await db.query<{ total: string; pending: string; videos: string; last_fetched_at: string | null }>(
-      `SELECT c.total, c.pending, f.videos, f.last_fetched_at
-       FROM (SELECT count(*) AS total, count(*) FILTER (WHERE x.embedding IS NULL) AS pending FROM ${ofVideo('comments')}) c,
+    const { rows: commentRows } = await db.query<{ total: string; pending: string; unlabeled: string; videos: string; last_fetched_at: string | null }>(
+      `SELECT c.total, c.pending, c.unlabeled, f.videos, f.last_fetched_at
+       FROM (SELECT count(*) AS total, count(*) FILTER (WHERE x.embedding IS NULL) AS pending,
+                    count(*) FILTER (WHERE x.labels IS NULL) AS unlabeled FROM ${ofVideo('comments')}) c,
             (SELECT count(*) AS videos, max(x.fetched_at)::text AS last_fetched_at FROM ${ofVideo('comment_files')}) f`,
       params,
     );
@@ -133,6 +134,7 @@ export function stats(pool: Pool, options: { collection?: string | null } = {}):
         videos: Number(commentRows[0]?.videos ?? 0),
         lastFetchedAt: commentRows[0]?.last_fetched_at ?? null,
         pendingVectors: Number(commentRows[0]?.pending ?? 0),
+        pendingLabels: Number(commentRows[0]?.unlabeled ?? 0),
       },
     };
     return { data, ...versions, truncated: false, nextCursor: null };

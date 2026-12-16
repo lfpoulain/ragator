@@ -16,6 +16,8 @@ import { createAdmin } from '../../src/web/admin.js';
 vi.mock('../../src/core/ingest.js', () => ({ ingestPaths: vi.fn(async () => ({ results: [], failures: [] })) }));
 vi.mock('../../src/core/enrich.js', () => ({ enrichPending: vi.fn() }));
 vi.mock('../../src/core/embed.js', () => ({ embedPending: vi.fn() }));
+// Aucun commentaire à étiqueter : l'étape est sautée.
+vi.mock('../../src/core/comments-label.js', () => ({ pendingLabels: async () => 0, labelPending: vi.fn() }));
 vi.mock('../../src/core/stats.js', () => ({ stats: async () => ({ data: { embeddings: { pending: 7 } } }) }));
 // L'administration prend le LLM de la configuration : un faux, pour ne dépendre d'aucune clé locale.
 vi.mock('../../src/providers/llm.js', () => ({ llmFromConfig: () => llm, enrichLlmFromConfig: () => llm }));

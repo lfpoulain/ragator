@@ -84,7 +84,8 @@ export function createAdmin(pool: Pool, options: { corpusDir?: string } = {}) {
         const counts =
           `${report.ingested.length} vidéo(s) ingérée(s), ${report.enriched} bloc(s) enrichi(s), ` +
           `${report.embedded} vecteur(s), ${report.failures.length} échec(s)` +
-          (report.comments.videos > 0 ? ` · commentaires : ${commentsSummary(report.comments)}` : '');
+          (report.comments.videos > 0 ? ` · commentaires : ${commentsSummary(report.comments)}` : '') +
+          (report.labeled > 0 ? ` · ${report.labeled} commentaire(s) étiqueté(s)` : '');
         log(counts);
         // Un refus du compte prime : c'est la cause à corriger, les chiffres restent au journal.
         job.summary = report.refused?.summary ?? (report.state === 'partial' ? report.notes.join(' · ') : counts);

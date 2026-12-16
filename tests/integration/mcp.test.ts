@@ -36,10 +36,10 @@ function json(result: ToolResult): any {
     await closePool(pool);
   });
 
-  it('expose les sept outils de consultation, en lecture seule, sans repondre', async () => {
+  it('expose les huit outils de consultation, en lecture seule, sans repondre', async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['chercher', 'chercher_commentaires', 'chercher_infos_video', 'chercher_plan', 'lire_contexte', 'lister_videos', 'stats'],
+      ['chercher', 'chercher_commentaires', 'chercher_infos_video', 'chercher_plan', 'compter_commentaires', 'lire_contexte', 'lister_videos', 'stats'],
     );
     for (const tool of tools) expect(tool.annotations?.readOnlyHint).toBe(true);
     const lister = tools.find((t) => t.name === 'lister_videos')!;
@@ -99,6 +99,21 @@ function json(result: ToolResult): any {
     expect(listed.data.comments.map((c: { commentId: string }) => c.commentId)).toEqual(['UgxExemple0001']);
 
     const refused = await client.callTool({ name: 'chercher_commentaires', arguments: { collection: 'chaine-inconnue' } });
+    expect(refused.isError).toBe(true);
+  });
+
+  it('compter_commentaires compte par étiquette, et dit ce qui n’est pas encore étiqueté', async () => {
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'compter_commentaires')!;
+    expect(tool.description).toContain('ordres de grandeur');
+    const counts = json(await client.callTool({ name: 'compter_commentaires', arguments: { videoId: 'Gu8bnHQaG5s' } }));
+    expect(counts.data).toMatchObject({ total: 6, authors: 5, labeled: 0, threshold: 0.5, byLabel: { positive: { comments: 0, authors: 0 } } });
+    await pool.query(`UPDATE comments SET labels = '{"positive":0.9,"negative":0.1,"question":0.7,"suggestion":0.1,"correction":0}', labels_version = '1', labels_model = 'test'`);
+    const labeled = json(await client.callTool({ name: 'compter_commentaires', arguments: { from: 'spectateurs', labelThreshold: 0.8 } }));
+    expect(labeled.data).toMatchObject({ total: 5, labeled: 5, threshold: 0.8, byLabel: { positive: { comments: 5, authors: 4 }, question: { comments: 0 } } });
+    const questions = json(await client.callTool({ name: 'chercher_commentaires', arguments: { labels: ['question'], limit: 1 } }));
+    expect(questions.data.matching).toBe(6);
+    expect(questions.data.comments[0].labels).toMatchObject({ question: 0.7 });
+    const refused = await client.callTool({ name: 'compter_commentaires', arguments: { labels: ['humour'] } });
     expect(refused.isError).toBe(true);
   });
 

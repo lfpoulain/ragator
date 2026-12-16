@@ -5,7 +5,8 @@ import { canConnect, closePool, getPool } from '../db/pool.js';
 import { prewarmVectorIndexes } from '../db/vector-index.js';
 import { migrate } from '../db/migrate.js';
 import { COMMENTS_FILENAME, ingestCommentsPaths } from '../core/comments.js';
-import { chercherCommentaires, type CommentSort } from '../core/comments-search.js';
+import { chercherCommentaires, compterCommentaires, type CommentSort } from '../core/comments-search.js';
+import { COMMENT_LABEL_NAMES, commentLabelOf } from '../prompts/comment-labels.js';
 import { ingestPaths } from '../core/ingest.js';
 import { embedPending, resetEmbeddings } from '../core/embed.js';
 import { enrichPending } from '../core/enrich.js';
@@ -17,7 +18,7 @@ import { listCollections, resolveCollection } from '../core/collections.js';
 import { readQuestionLog } from '../db/question-log.js';
 import { ask } from './ask.js';
 import { chat } from './chat.js';
-import { printComments, printStats } from './print.js';
+import { printCommentCounts, printComments, printStats } from './print.js';
 import { Args } from './args.js';
 import { applyStoredSettings } from '../settings.js';
 
@@ -35,8 +36,8 @@ Questions
   npm run ask -- "question" [--approfondi|--court|--extractif] [--sources N] [--collection clé] [--json]
   npm run chat [-- --detaille --collection clé] conversation avec relances (« et dans cette vidéo ? »)
   npm run collections                         chaînes du corpus (--collection limite une question à l'une d'elles)
-  npm run comments [-- "question" --video id --collection clé --auteur pseudo --de spectateurs|chaine --tri pertinence|recents|aimes --depuis AAAA-MM-JJ --jusqu AAAA-MM-JJ --limite N --json]
-                                              commentaires YouTube : recherche par les mots et le sens, ou liste triée avec son compte exact
+  npm run comments [-- "question" --video id --collection clé --auteur pseudo --de spectateurs|chaine --tri pertinence|recents|aimes --depuis AAAA-MM-JJ --jusqu AAAA-MM-JJ --etiquette positif,question --seuil 0.5 --compter --limite N --json]
+                                              commentaires YouTube : recherche par les mots et le sens, liste triée avec son compte exact, ou (--compter) décompte par étiquette
   npm run journal [-- --echecs --jours N]     questions posées (web, ligne de commande) ; --echecs : refus, rien de cité, erreurs
   npm run web [-- --port 3210 --mettre-a-jour] interface web locale (http://127.0.0.1:3210), recherche et administration
   npm run --silent mcp                        serveur MCP en stdio, pour un client IA`;
@@ -77,6 +78,7 @@ const commands: Record<string, (args: Args) => Promise<number>> = {
             `${report.embedded} vecteur(s), ${report.failures.length} échec(s) — ${((Date.now() - started) / 1000).toFixed(0)} s`,
         );
         if (report.comments.videos > 0) console.log(`  commentaires : ${commentsSummary(report.comments)}`);
+        if (report.labeled > 0) console.log(`  ${report.labeled} commentaire(s) étiqueté(s)`);
         for (const note of report.notes) console.log(`  ${note}`);
         if (report.refused) console.error(`ARRÊT : ${report.refused.summary}`);
         return report.state === 'done' ? 0 : 1;
@@ -169,7 +171,7 @@ const commands: Record<string, (args: Args) => Promise<number>> = {
 
   comments: (args) =>
     withDatabase(async (pool) => {
-      const valued = ['--video', '--collection', '--auteur', '--de', '--tri', '--depuis', '--jusqu', '--limite'];
+      const valued = ['--video', '--collection', '--auteur', '--de', '--tri', '--depuis', '--jusqu', '--limite', '--etiquette', '--seuil'];
       const query = args.positional(valued).join(' ').trim();
       const sorts: Record<string, CommentSort> = { pertinence: 'relevance', recents: 'recent', aimes: 'likes' };
       const sort = args.value('--tri');
@@ -180,14 +182,32 @@ const commands: Record<string, (args: Args) => Promise<number>> = {
       const dateFrom = args.value('--depuis');
       const dateTo = args.value('--jusqu');
       const limit = args.int('--limite');
-      const { data } = await chercherCommentaires(pool, {
+      const labels = (args.value('--etiquette') ?? '').split(',').filter((name) => name.trim()).map((name) => {
+        const label = commentLabelOf(name);
+        if (!label) throw new Error(`--etiquette attend ${Object.values(COMMENT_LABEL_NAMES).join(', ')} (reçu « ${name} »)`);
+        return label;
+      });
+      const threshold = args.value('--seuil') === undefined ? undefined : Number(args.value('--seuil'));
+      if (threshold !== undefined && !(threshold > 0 && threshold < 1)) throw new Error('--seuil attend une probabilité entre 0 et 1');
+      const filters = {
         ...(query ? { query } : {}),
-        ...(sort ? { sort: sorts[sort]! } : {}),
         ...(from ? { from: from === 'chaine' ? ('channel' as const) : ('viewers' as const) } : {}),
         ...(collection ? { collection: await resolveCollection(pool, collection) } : {}),
         ...(args.value('--video') ? { videoId: args.value('--video')! } : {}),
         ...(args.value('--auteur') ? { author: args.value('--auteur')! } : {}),
         ...(dateFrom || dateTo ? { dateRange: { ...(dateFrom ? { from: dateFrom } : {}), ...(dateTo ? { to: dateTo } : {}) } } : {}),
+        ...(labels.length > 0 ? { labels } : {}),
+        ...(threshold !== undefined ? { labelThreshold: threshold } : {}),
+      };
+      if (args.has('--compter')) {
+        const counts = await compterCommentaires(pool, filters);
+        if (args.has('--json')) console.log(JSON.stringify(counts.data, null, 2));
+        else printCommentCounts(counts.data);
+        return 0;
+      }
+      const { data } = await chercherCommentaires(pool, {
+        ...filters,
+        ...(sort ? { sort: sorts[sort]! } : {}),
         ...(limit ? { limit } : {}),
       });
       if (args.has('--json')) console.log(JSON.stringify(data, null, 2));

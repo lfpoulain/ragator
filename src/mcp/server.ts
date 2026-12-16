@@ -6,14 +6,15 @@ import { chercher } from '../core/search.js';
 import { chercherPlan } from '../core/search-plans.js';
 import { lireContexte } from '../core/read-context.js';
 import { chercherInfosVideo } from '../core/video-info.js';
-import { chercherCommentaires } from '../core/comments-search.js';
+import { chercherCommentaires, compterCommentaires } from '../core/comments-search.js';
+import { COMMENT_LABELS } from '../prompts/comment-labels.js';
 import { stats } from '../core/stats.js';
 import { listCollections, resolveCollection } from '../core/collections.js';
 import type { EmbeddingClient } from '../providers/embedding.js';
 import { applyStoredSettings } from '../settings.js';
 
 /**
- * Serveur MCP : façade mince sur les sept outils de consultation.
+ * Serveur MCP : façade mince sur les huit outils de consultation.
  * Aucun SQL, aucun appel direct à un modèle, pas de `repondre` : le modèle du
  * client rédige lui-même à partir des passages et des liens fournis.
  */
@@ -28,6 +29,11 @@ const cursor = z.string().optional().describe('Curseur `nextCursor` d’un appel
 const dateFrom = z.string().optional().describe('Date de publication minimale, AAAA-MM-JJ (exclut les dates inconnues).');
 const dateTo = z.string().optional().describe('Date de publication maximale, AAAA-MM-JJ (exclut les dates inconnues).');
 const videoId = z.string().optional().describe('Restreindre à une vidéo (identifiant YouTube de 11 caractères).');
+const commentLabels = z
+  .array(z.enum(COMMENT_LABELS))
+  .optional()
+  .describe('Étiquettes exigées, toutes à la fois : positive (avis favorable), negative (avis défavorable), question, suggestion, correction (signale une erreur de la vidéo). Posées par un modèle de décision, donc faillibles ; seuls les commentaires étiquetés sont retenus.');
+const labelThreshold = z.number().min(0.05).max(0.95).optional().describe('Probabilité à partir de laquelle une étiquette compte (défaut 0,5). Plus haut : moins de commentaires, plus sûrs.');
 const collection = z
   .string()
   .optional()
@@ -311,6 +317,7 @@ export function createRagatorServer(pool: Pool, options: { embedder?: EmbeddingC
         'Chaque résultat donne le pseudo, la vidéo, le lien vers le commentaire, le commentaire de tête pour une réponse (parent), le nombre de réponses du fil et celles de la chaîne (channelReplies) : de quoi retrouver ce que la chaîne a déjà répondu à une question semblable.',
         'Avec query et sort = « pertinence » (défaut), c’est un classement, jamais une liste complète. Avec sort = « recents » ou « aimes », c’est une liste triée et matching donne le nombre exact de commentaires qui passent les filtres ; avec query en plus, seuls ceux qui en portent tous les mots sont comptés (décompte lexical : pas de synonymes).',
         'Sans query : les commentaires les plus récents (ou les plus aimés) d’une vidéo, d’un auteur ou d’une chaîne.',
+        'labels filtre par étiquette (par exemple les questions, ou les suggestions) ; chaque résultat porte ses probabilités (labels, null s’il n’est pas encore étiqueté). Pour des totaux par étiquette, utiliser compter_commentaires.',
       ].join(' '),
       inputSchema: z.object({
         query: z.string().optional().describe('Question ou mots cherchés. Absent : liste triée des commentaires qui passent les filtres.'),
@@ -318,6 +325,8 @@ export function createRagatorServer(pool: Pool, options: { embedder?: EmbeddingC
         from: z.enum(['spectateurs', 'chaine']).optional().describe('Qui a écrit : les spectateurs, ou la chaîne qui a publié la vidéo. Défaut : tous.'),
         author: z.string().optional().describe('Pseudo de l’auteur (avec ou sans @) ou identifiant de sa chaîne.'),
         limit: z.number().int().min(1).max(30).optional().describe('Nombre de commentaires (défaut 20).'),
+        labels: commentLabels,
+        labelThreshold,
         videoId,
         dateFrom: z.string().optional().describe('Date minimale du commentaire, AAAA-MM-JJ.'),
         dateTo: z.string().optional().describe('Date maximale du commentaire, AAAA-MM-JJ.'),
@@ -337,6 +346,8 @@ export function createRagatorServer(pool: Pool, options: { embedder?: EmbeddingC
             ...(args.from ? { from: args.from === 'chaine' ? ('channel' as const) : ('viewers' as const) } : {}),
             ...(args.author ? { author: args.author } : {}),
             ...(args.limit ? { limit: args.limit } : {}),
+            ...(args.labels?.length ? { labels: args.labels } : {}),
+            ...(args.labelThreshold !== undefined ? { labelThreshold: args.labelThreshold } : {}),
             ...(args.videoId ? { videoId: args.videoId } : {}),
             ...(range ? { dateRange: range } : {}),
           },
@@ -353,6 +364,45 @@ export function createRagatorServer(pool: Pool, options: { embedder?: EmbeddingC
             })),
           },
         };
+      }),
+  );
+
+  server.registerTool(
+    'compter_commentaires',
+    {
+      title: 'Compter les commentaires YouTube par étiquette',
+      description: [
+        'Compte les COMMENTAIRES YouTube qui passent les filtres, et pour chaque étiquette (positive, negative, question, suggestion, correction) combien de commentaires la portent et de combien de personnes distinctes ils viennent.',
+        'C’est un calcul exact de la base, mais sur des étiquettes posées par un modèle de décision : donner les chiffres comme des ordres de grandeur, avec le seuil (threshold) et la part étiquetée (labeled sur total).',
+        'Un commentaire peut porter plusieurs étiquettes ou aucune : les comptes par étiquette ne s’additionnent pas. Avec query, seuls les commentaires qui en portent tous les mots sont comptés (pas de synonymes).',
+        'Pour lire les commentaires eux-mêmes, utiliser chercher_commentaires avec le même filtre labels.',
+      ].join(' '),
+      inputSchema: z.object({
+        query: z.string().optional().describe('Mots que les commentaires comptés doivent tous porter. Absent : tous les commentaires.'),
+        from: z.enum(['spectateurs', 'chaine']).optional().describe('Qui a écrit : les spectateurs, ou la chaîne qui a publié la vidéo. Défaut : tous.'),
+        author: z.string().optional().describe('Pseudo de l’auteur (avec ou sans @) ou identifiant de sa chaîne.'),
+        labels: commentLabels,
+        labelThreshold,
+        videoId,
+        dateFrom: z.string().optional().describe('Date minimale du commentaire, AAAA-MM-JJ.'),
+        dateTo: z.string().optional().describe('Date maximale du commentaire, AAAA-MM-JJ.'),
+        collection,
+      }),
+      annotations: READ_ONLY,
+    },
+    async (args) =>
+      run(async () => {
+        const range = dateRange(args.dateFrom, args.dateTo);
+        return compterCommentaires(pool, {
+          ...(await collectionOf(pool, args.collection)),
+          ...(args.query?.trim() ? { query: args.query } : {}),
+          ...(args.from ? { from: args.from === 'chaine' ? ('channel' as const) : ('viewers' as const) } : {}),
+          ...(args.author ? { author: args.author } : {}),
+          ...(args.labels?.length ? { labels: args.labels } : {}),
+          ...(args.labelThreshold !== undefined ? { labelThreshold: args.labelThreshold } : {}),
+          ...(args.videoId ? { videoId: args.videoId } : {}),
+          ...(range ? { dateRange: range } : {}),
+        });
       }),
   );
 

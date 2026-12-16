@@ -7,6 +7,8 @@ import { embedPending } from './embed.js';
 import { enrichPending } from './enrich.js';
 import { ingestPaths } from './ingest.js';
 import { ingestCommentsPaths } from './comments.js';
+import { labelPending, pendingLabels } from './comments-label.js';
+import { deciderFromConfig, type Decider } from '../providers/judge.js';
 import { stats } from './stats.js';
 
 export interface UpdateReport {
@@ -23,6 +25,8 @@ export interface UpdateReport {
   enriched: number;
   /** Vecteurs calculés (entrées et blocs). */
   embedded: number;
+  /** Commentaires étiquetés par le modèle de décision. */
+  labeled: number;
   /** Étapes sautées ou incomplètes, à relancer. */
   notes: string[];
   /** Premier refus du compte (crédit épuisé, clé refusée) : la mise à jour est en échec tant qu'il dure. */
@@ -38,7 +42,7 @@ export function commentsSummary(comments: UpdateReport['comments']): string {
  * Mise à jour complète du corpus en une commande : ingestion idempotente du
  * dossier, vidéos puis commentaires (seuls les fichiers nouveaux ou modifiés
  * sont réécrits), puis enrichissement des blocs par le LLM, puis vecteurs
- * manquants. L'ordre évite
+ * manquants, puis étiquettes des commentaires par le modèle de décision. L'ordre évite
  * d'encoder deux fois un bloc : l'enrichissement efface son vecteur. Chaque
  * étape reprend ce qui reste ; une étape indisponible est notée, pas bloquante.
  * Un refus du compte (crédit épuisé, clé refusée) arrête l'étape en cours et
@@ -51,12 +55,14 @@ export async function updateCorpus(
     llm: LlmClient | null;
     /** Encodeur des vecteurs ; défaut : configuration (mode local ou OpenRouter), `null` : étape sautée. */
     embedder?: EmbeddingClient | null;
+    /** Modèle de décision qui étiquette les commentaires ; défaut : le juge configuré, `null` : étape sautée. */
+    decider?: Decider | null;
     log?: (line: string) => void;
   },
 ): Promise<UpdateReport> {
   const log = options.log ?? (() => {});
   const config = getConfig();
-  const report: UpdateReport = { state: 'done', ingested: [], failures: [], comments: { videos: 0, added: 0, edited: 0, removed: 0, waiting: 0 }, enriched: 0, embedded: 0, notes: [], refused: null };
+  const report: UpdateReport = { state: 'done', ingested: [], failures: [], comments: { videos: 0, added: 0, edited: 0, removed: 0, waiting: 0 }, enriched: 0, embedded: 0, labeled: 0, notes: [], refused: null };
   const partial = (note: string) => {
     report.state = 'partial';
     report.notes.push(note);
@@ -123,6 +129,25 @@ export async function updateCorpus(
     }
   } else {
     report.notes.push('vecteurs sautés : aucun encodeur (mode à choisir dans Réglages)');
+  }
+  // En dernier : la recherche (vecteurs) n'attend pas les étiquettes, qui ne servent qu'aux filtres et aux comptes.
+  const toLabel = await pendingLabels(pool);
+  if (toLabel > 0) {
+    const decider = options.decider === undefined ? deciderFromConfig(pool) : options.decider;
+    if (decider) {
+      log(`étiquettes : ${toLabel} commentaire(s) à étiqueter par le modèle de décision`);
+      const labels = await labelPending(pool, decider, { onProgress: log });
+      report.labeled = labels.labeled;
+      if (labels.cost > 0) log(`étiquettes : ${labels.cost.toFixed(4)} $ facturés`);
+      if (labels.refused) {
+        report.refused ??= labels.refused;
+        report.notes.push(`étiquettes arrêtées : ${labels.refused.message}`);
+      } else if (labels.pending > 0) {
+        partial(`étiquettes : ${labels.pending} commentaire(s) en attente, ${labels.failed} décision(s) en échec`);
+      }
+    } else {
+      report.notes.push(`étiquettes sautées : aucun modèle de décision (${toLabel} commentaire(s) en attente)`);
+    }
   }
   if (report.refused || report.failures.length > 0) report.state = 'error';
   return report;

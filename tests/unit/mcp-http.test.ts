@@ -28,11 +28,11 @@ describe('serveur MCP en HTTP sur /mcp', () => {
     return client;
   };
 
-  it('expose les sept outils avec le mot de passe', async () => {
+  it('expose les huit outils avec le mot de passe', async () => {
     const client = await connect({ Authorization: `Basic ${Buffer.from('ragator:secret').toString('base64')}` });
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['chercher', 'chercher_commentaires', 'chercher_infos_video', 'chercher_plan', 'lire_contexte', 'lister_videos', 'stats'],
+      ['chercher', 'chercher_commentaires', 'chercher_infos_video', 'chercher_plan', 'compter_commentaires', 'lire_contexte', 'lister_videos', 'stats'],
     );
     // Consignes de connexion : choisir la chaîne avant de chercher.
     expect(client.getInstructions()).toContain('paramètre collection');

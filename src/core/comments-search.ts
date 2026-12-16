@@ -7,6 +7,8 @@ import { embeddingFromConfig, vectorLiteral, type EmbeddingClient } from '../pro
 import { collectionSql, dateRangeSql } from './filters.js';
 import type { DateRange } from './page.js';
 import { LEXICAL_WITHOUT_ENCODER, rrf } from './search.js';
+import { COMMENT_LABELS, type CommentLabel } from '../prompts/comment-labels.js';
+import type { CommentLabels } from './comments-label.js';
 
 /**
  * Recherche dans les commentaires YouTube des vidéos du corpus (`comments`, migration 0013) : mêmes
@@ -31,6 +33,13 @@ export interface CommentSearchInput {
   from?: 'viewers' | 'channel';
   /** Dates de publication des commentaires, AAAA-MM-JJ, bornes comprises. */
   dateRange?: DateRange;
+  /**
+   * Étiquettes exigées, toutes à la fois (`comments.labels`, posées par le modèle de décision) : seuls les
+   * commentaires étiquetés dont la probabilité atteint le seuil pour chacune.
+   */
+  labels?: CommentLabel[];
+  /** Seuil de probabilité d'une étiquette, de 0,05 à 0,95 (défaut 0,5). */
+  labelThreshold?: number;
   /** Défaut : `relevance` avec une question, `recent` sans. */
   sort?: CommentSort;
   /** Défaut 20, 50 au plus. */
@@ -50,6 +59,8 @@ export interface CommentHit {
   text: string;
   likes: number;
   publishedAt: string;
+  /** Probabilité de chaque étiquette ; `null` tant que le commentaire n'est pas étiqueté. */
+  labels: CommentLabels | null;
   /** Pour une réponse : le commentaire de tête de son fil. */
   parent: { commentId: string; author: string; text: string } | null;
   /** Réponses du fil de ce commentaire, et parmi elles celles de la chaîne. */
@@ -73,6 +84,16 @@ export interface CommentSearchData {
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
 const CANDIDATES = 200;
+export const DEFAULT_LABEL_THRESHOLD = 0.5;
+
+/** Seuil d'étiquette demandé, ramené entre 0,05 et 0,95. */
+export function labelThreshold(value: number | undefined): number {
+  return Number.isFinite(value) ? Math.min(0.95, Math.max(0.05, value!)) : DEFAULT_LABEL_THRESHOLD;
+}
+
+/** Condition SQL « le commentaire `c` porte cette étiquette » ; le seuil est le paramètre `thresholdParam`. */
+// En `numeric` des deux côtés : en réel simple, 0,95 enregistré passerait sous un seuil de 0,95.
+const hasLabel = (label: CommentLabel, thresholdParam: number) => `(c.labels->>'${label}')::numeric >= $${thresholdParam}::numeric`;
 /**
  * Poids par liste de la recherche des vidéos : 40 pour les mots, 30 pour une liste de sens (elle en a deux,
  * ici une seule). À rang égal, un commentaire qui porte les mots passe donc devant un commentaire seulement
@@ -97,6 +118,12 @@ function filterSql(input: CommentSearchInput, params: unknown[]): string {
     clauses.push(`AND (c.author_channel_id = $${params.length} OR lower(ltrim(c.author, '@')) = lower(ltrim($${params.length}, '@')))`);
   }
   if (input.from) clauses.push(`AND c.by_channel_owner = ${input.from === 'channel' ? 'true' : 'false'}`);
+  const labels = [...new Set(input.labels ?? [])];
+  if (labels.some((label) => !COMMENT_LABELS.includes(label))) throw new Error(`étiquette inconnue (attendu : ${COMMENT_LABELS.join(', ')})`);
+  if (labels.length > 0) {
+    params.push(labelThreshold(input.labelThreshold));
+    for (const label of labels) clauses.push(`AND ${hasLabel(label, params.length)}`);
+  }
   // `dateRangeSql` valide les bornes et compare des jours : le jour (UTC) du commentaire prend la place de la date de la vidéo.
   clauses.push(dateRangeSql(input.dateRange, params, 'c').replaceAll('c.published_at', "(c.published_at AT TIME ZONE 'UTC')::date"));
   return clauses.join(' ');
@@ -186,13 +213,14 @@ async function details(db: Db, ids: number[]): Promise<Map<number, Details>> {
     text: string;
     likes: number;
     published_at: string;
+    labels: CommentLabels | null;
     parent_author: string | null;
     parent_text: string | null;
     replies: string;
     channel_replies: Array<{ commentId: string; text: string; publishedAt: string }> | null;
   }>(
     `SELECT c.id, c.comment_id, c.video_id, v.title, v.collection, c.parent_id, c.author, c.author_channel_id,
-            c.by_channel_owner, c.text, c.likes,
+            c.by_channel_owner, c.text, c.likes, c.labels,
             to_char(c.published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS published_at,
             p.author AS parent_author, p.text AS parent_text,
             (SELECT count(*) FROM comments r WHERE r.parent_id = coalesce(c.parent_id, c.comment_id)) AS replies,
@@ -223,6 +251,7 @@ async function details(db: Db, ids: number[]): Promise<Map<number, Details>> {
         text: r.text,
         likes: r.likes,
         publishedAt: r.published_at,
+        labels: r.labels,
         parent: r.parent_id !== null && r.parent_text !== null ? { commentId: r.parent_id, author: r.parent_author ?? '', text: r.parent_text } : null,
         replies: Number(r.replies),
         channelReplies: r.channel_replies ?? [],
@@ -306,6 +335,59 @@ export async function chercherCommentaires(
         degraded: semanticIssue !== null || partial,
         degradedReason: semanticIssue ?? (partial ? `${pending} commentaire(s) sans vecteur : couverture sémantique partielle` : null),
         candidates: { lexical: lexical.length, semantic: semantic.length },
+      },
+    };
+  });
+}
+
+export interface CommentCounts {
+  /** Commentaires qui passent les filtres, et personnes distinctes qui les ont écrits. */
+  total: number;
+  authors: number;
+  /** Parmi eux, ceux que le modèle de décision a étiquetés : les comptes par étiquette portent sur eux seuls. */
+  labeled: number;
+  threshold: number;
+  byLabel: Record<CommentLabel, { comments: number; authors: number }>;
+}
+
+/**
+ * Décompte par étiquette des commentaires qui passent les filtres (et, avec une question, qui en portent
+ * tous les mots) : combien de commentaires, et de combien de personnes distinctes. Un calcul de la base sur
+ * les probabilités enregistrées ; sa justesse est celle du modèle de décision au seuil choisi.
+ */
+export async function compterCommentaires(pool: Pool, input: Omit<CommentSearchInput, 'sort' | 'limit'>): Promise<{ data: CommentCounts }> {
+  const query = input.query?.trim() ?? '';
+  const words = contentTokens([...new Set(tokenizeText(query).tokens)]);
+  if (query && words.length === 0) throw new Error('la question ne porte aucun mot à chercher : la retirer pour compter tous les commentaires');
+  const threshold = labelThreshold(input.labelThreshold);
+  return readSnapshot(pool, async (db) => {
+    const params: unknown[] = words.length > 0 ? [words.join(' ')] : [];
+    const match = words.length > 0 ? 'c.text &&& $1' : 'true';
+    const filters = filterSql({ ...input, labelThreshold: threshold }, params);
+    params.push(threshold);
+    const at = params.length;
+    // L'identifiant de chaîne compte les personnes ; à défaut, le pseudo.
+    const person = 'coalesce(c.author_channel_id, c.author)';
+    const { rows } = await db.query<Record<string, string>>(
+      `SELECT count(*) AS total, count(DISTINCT ${person}) AS authors, count(*) FILTER (WHERE c.labels IS NOT NULL) AS labeled,
+              ${COMMENT_LABELS.map(
+                (label) =>
+                  `count(*) FILTER (WHERE ${hasLabel(label, at)}) AS ${label}, count(DISTINCT ${person}) FILTER (WHERE ${hasLabel(label, at)}) AS ${label}_authors`,
+              ).join(', ')}
+       FROM comments c JOIN videos v USING (video_id)
+       WHERE ${match} ${filters}`,
+      params,
+    );
+    const row = rows[0] ?? {};
+    return {
+      data: {
+        total: Number(row.total ?? 0),
+        authors: Number(row.authors ?? 0),
+        labeled: Number(row.labeled ?? 0),
+        threshold,
+        byLabel: Object.fromEntries(
+          COMMENT_LABELS.map((label) => [label, { comments: Number(row[label] ?? 0), authors: Number(row[`${label}_authors`] ?? 0) }]),
+        ) as CommentCounts['byLabel'],
       },
     };
   });

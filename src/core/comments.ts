@@ -241,7 +241,11 @@ export async function ingestCommentsDocument(pool: Pool, fileLabel: string, raw:
            text_hash = EXCLUDED.text_hash,
            embed_text = EXCLUDED.embed_text,
            embed_hash = EXCLUDED.embed_hash,
-           embedding = CASE WHEN comments.embed_hash = EXCLUDED.embed_hash THEN comments.embedding ELSE NULL END`,
+           embedding = CASE WHEN comments.embed_hash = EXCLUDED.embed_hash THEN comments.embedding ELSE NULL END,
+           -- Les étiquettes lisent le même texte que le vecteur (titre, fil, commentaire) : elles tombent avec lui.
+           labels = CASE WHEN comments.embed_hash = EXCLUDED.embed_hash THEN comments.labels ELSE NULL END,
+           labels_version = CASE WHEN comments.embed_hash = EXCLUDED.embed_hash THEN comments.labels_version ELSE NULL END,
+           labels_model = CASE WHEN comments.embed_hash = EXCLUDED.embed_hash THEN comments.labels_model ELSE NULL END`,
         [
           doc.videoId,
           batch.map((row) => row.commentId),

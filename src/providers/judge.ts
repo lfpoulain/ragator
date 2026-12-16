@@ -1,6 +1,7 @@
 import { getConfig } from '../config.js';
 import { mapConcurrent } from '../core/concurrent.js';
 import { configuredFetch, type ModelFetch } from './configured-fetch.js';
+import { accountRefusal } from './retry.js';
 import type { Pool } from 'pg';
 
 /**
@@ -165,12 +166,14 @@ function retryAfterMs(response: Response): number | undefined {
   return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, MAX_RETRY_AFTER_MS) : undefined;
 }
 
-/** Une décision oui/non (« noul ») par vidéo, sur une API au format de JEV. */
-function decisionJudge(endpoint: DecisionEndpoint): RelevanceJudge {
-  const usage = { calls: 0, cost: 0 };
+/** Ce qu'il faut pour envoyer une décision et la réessayer : commun au juge de pertinence et au décideur. */
+type Transport = Pick<DecisionEndpoint, 'url' | 'parallel' | 'retryDelaysMs' | 'busyDelaysMs' | 'request'>;
+
+/** Envoi d'une décision sous le frein commun, avec ses nouveaux essais (429, 5xx). Rend la dernière réponse reçue. */
+function createSender(endpoint: Transport) {
   const brake = createBrake(endpoint.parallel);
   /** `init` est refait à chaque essai : le délai d'expiration repart de zéro. */
-  const send = async (init: () => RequestInit): Promise<Response> => {
+  return async (init: () => RequestInit): Promise<Response> => {
     for (let busy = 0, failed = 0; ; ) {
       await brake.enter();
       let response: Response;
@@ -192,6 +195,12 @@ function decisionJudge(endpoint: DecisionEndpoint): RelevanceJudge {
       else await sleep(pause);
     }
   };
+}
+
+/** Une décision oui/non (« noul ») par vidéo, sur une API au format de JEV. */
+function decisionJudge(endpoint: DecisionEndpoint): RelevanceJudge {
+  const usage = { calls: 0, cost: 0 };
+  const send = createSender(endpoint);
   return {
     model: endpoint.model,
     usage,
@@ -319,4 +328,109 @@ export function judgeFromConfig(pool?: Pool): RelevanceJudge | null {
     shared = { key, pool, judge: judge.kind === 'jev' ? jevJudge(options) : judge.kind === 'openai' ? openAiJudge(options) : localJudge(options) };
   }
   return shared.judge;
+}
+
+/** Une question oui/non posée au modèle de décision : sa consigne, et ce qui fait répondre oui ou non. */
+export interface DecisionQuestion {
+  instructions: string;
+  yes: string;
+  no: string;
+}
+
+/**
+ * Modèle de décision interrogé hors du jugement des vidéos : plusieurs questions nommées sur un même état,
+ * une probabilité par question (mesuré le 16/12 sur liquid/d1.3-ultra : cinq questions dans un appel coûtent
+ * environ 37 % de moins que cinq appels). Sert à étiqueter les commentaires (`src/core/comments-label.ts`).
+ */
+export interface Decider {
+  readonly model: string;
+  /** Décisions à la fois. */
+  readonly parallel: number;
+  /** Probabilité (0 à 1) de chaque question, par son nom. L'état est fait de champs nommés, cités par les consignes. */
+  decide(state: Record<string, string>, questions: Record<string, DecisionQuestion>): Promise<Record<string, number>>;
+  /** Appels et coût facturé en dollars depuis la création du décideur. */
+  readonly usage: { calls: number; cost: number };
+}
+
+const stateText = (state: Record<string, string>) => Object.entries(state).map(([name, value]) => `${name}: ${value}`).join('\n');
+
+/**
+ * Décideur sur l'un des trois services du juge (`JudgeSettings.kind`). Formats : celui de JEV pour OpenRouter
+ * et pour le serveur local (état en objet ou en texte, questions « noul » nommées) ; une liste de questions
+ * « predicate » pour l'API Decisions d'OpenAI, lues par leur nom, sinon par leur rang.
+ */
+export function createDecider(options: JudgeOptions & { kind: 'jev' | 'local' | 'openai'; apiKey?: string; model?: string }): Decider {
+  const base = options.baseUrl.replace(/\/+$/, '');
+  const model = options.kind === 'local' ? 'local' : (options.model ?? '');
+  const url = options.kind === 'jev' ? `${base}/alpha/decisions` : options.kind === 'local' ? `${base}/v1/systemone` : `${base}/decisions`;
+  const parallel = options.parallel ?? 1;
+  const send = createSender({
+    url,
+    parallel,
+    retryDelaysMs: options.retryDelaysMs ?? RETRY_DELAYS_MS,
+    busyDelaysMs: options.busyDelaysMs ?? options.retryDelaysMs ?? BUSY_DELAYS_MS,
+    request: options.request ?? fetch,
+  });
+  const usage = { calls: 0, cost: 0 };
+  const noul = (questions: Record<string, DecisionQuestion>) =>
+    Object.fromEntries(
+      Object.entries(questions).map(([name, q]) => [name, { type: 'noul', instructions: q.instructions, criteria: { true: { what: q.yes }, false: { what: q.no } } }]),
+    );
+  return {
+    model,
+    parallel,
+    usage,
+    async decide(state, questions) {
+      const names = Object.keys(questions);
+      const body =
+        options.kind === 'jev'
+          ? { model, state, questions: noul(questions) }
+          : options.kind === 'local'
+            ? { state: stateText(state), questions: noul(questions) }
+            : {
+                model,
+                input: stateText(state),
+                questions: names.map((name) => ({
+                  type: 'predicate',
+                  name,
+                  instructions: `${questions[name]!.instructions}\nAnswer yes when: ${questions[name]!.yes}\nAnswer no when: ${questions[name]!.no}`,
+                })),
+              };
+      const response = await send(() => ({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {}) },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      }));
+      if (!response.ok) {
+        const text = await response.text();
+        throw accountRefusal(response.status, url, text) ?? new Error(`modèle de décision HTTP ${response.status} : ${text.slice(0, 200)}`);
+      }
+      const answer = (await response.json()) as { answers?: unknown; usage?: { cost?: number } };
+      usage.calls += 1;
+      usage.cost += answer.usage?.cost ?? 0;
+      const read = (name: string, index: number): unknown => {
+        if (Array.isArray(answer.answers)) {
+          const list = answer.answers as Array<{ name?: string; probability?: unknown }>;
+          return (list.find((a) => a?.name === name) ?? list[index])?.probability;
+        }
+        return (answer.answers as Record<string, { noul?: unknown }> | undefined)?.[name]?.noul;
+      };
+      const probabilities: Record<string, number> = {};
+      names.forEach((name, index) => {
+        const p = read(name, index);
+        if (typeof p !== 'number' || !(p >= 0 && p <= 1)) throw new Error(`modèle de décision : pas de probabilité pour « ${name} »`);
+        probabilities[name] = p;
+      });
+      return probabilities;
+    },
+  };
+}
+
+/** Décideur du juge configuré, ou `null` sans juge. */
+export function deciderFromConfig(pool?: Pool): Decider | null {
+  const config = getConfig();
+  const { judge } = config;
+  if (!judge) return null;
+  return createDecider({ kind: judge.kind, baseUrl: judge.baseUrl, apiKey: judge.apiKey, model: judge.model, parallel: judge.parallel, request: configuredFetch('judge', config, pool) });
 }
