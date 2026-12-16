@@ -98,6 +98,56 @@ Le reset est refusé tant qu'un encodage est actif. Chaque lot publie ses vecteu
 et sa version d'index dans la même transaction : une erreur sur le lot suivant
 laisse une version partielle exacte.
 
+### 2.4 Commentaires (`src/core/comments.ts`)
+
+Les commentaires YouTube d'une vidéo arrivent dans un fichier `comments--<id>.json`
+([schéma](../schemas/comments.schema.json), [exemple](../tests/fixtures/comments/)), à côté de son
+`video--<id>.json`. Ragator ne contacte pas YouTube : un outil amont collecte, Ragator ingère.
+
+Chaque commentaire porte son identifiant YouTube, son fil (`parentId` : le commentaire de tête pour
+une réponse, `null` sinon), son pseudo, l'identifiant de la chaîne de son auteur, son texte, ses
+mentions « j'aime », ses dates et `byChannelOwner` pour une réponse de la chaîne. YouTube rend
+`updatedAt` même pour un commentaire jamais modifié, égal à `publishedAt` : « modifié » se lit en
+comparant les deux dates.
+
+Le fichier décrit l'état des commentaires à l'instant de la collecte (`fetchedAt`) :
+
+- `complete: true` : il les porte tous. Un commentaire absent du fichier est retiré de la base
+  (supprimé sur YouTube) ; une réponse tardive ou un texte modifié y sont mis à jour.
+- `complete: false` : collecte partielle. L'ingestion ajoute et met à jour, sans rien retirer.
+
+L'ingestion (`update`, ou `ingest`) passe après celle des vidéos. Elle est idempotente : l'empreinte
+du contenu ignore l'ordre des commentaires et l'instant de la collecte, donc deux collectes qui
+rendent les mêmes commentaires ne réécrivent rien. Un fichier dont la vidéo n'est pas encore dans le
+corpus attend la mise à jour suivante, sans erreur.
+
+Les commentaires forment un corpus à part (tables `comments` et `comment_files`, migration 0013).
+La parole d'un spectateur n'est pas une preuve de ce que dit ou montre une vidéo : aucune recherche
+dans les vidéos ne lit ces tables, et ni `corpus_version` ni `index_version` n'en dépendent.
+
+**Encodage.** Les commentaires sont encodés avec le reste (`npm run embed`, même encodeur), puis leur
+index HNSW est construit. Le texte encodé est le titre de la vidéo, le commentaire de tête pour une
+réponse, puis le commentaire : un commentaire court ne dit pas de quoi il parle, et une réponse
+(« pareil chez moi ») n'a de sens qu'avec son fil. Un commentaire modifié perd son vecteur, ses
+réponses aussi ; les autres gardent le leur.
+
+**Recherche** (`src/core/comments-search.ts`, commande `comments`, outil MCP `chercher_commentaires`).
+Elle a deux formes :
+
+- **classée**, avec une question : BM25 sur le texte des commentaires (ceux qui portent tous les mots,
+  puis ceux qui en portent un), vecteurs pour le sens, fusion RRF. Les poids sont ceux d'une liste de la
+  recherche des vidéos (40 pour les mots, 30 pour le sens) ; ils ne sont pas encore mesurés sur de vrais
+  commentaires. Sans encodeur, elle se fait par les mots seuls et le signale ;
+- **triée**, par date ou par mentions « j'aime » : une liste, avec le nombre exact de commentaires qui
+  passent les filtres (`matching`). Avec une question, seuls ceux qui en portent tous les mots : c'est
+  un décompte lexical exact, sans synonymes.
+
+Filtres : chaîne du corpus, vidéo, auteur (pseudo ou identifiant de chaîne), origine (spectateurs ou
+chaîne), dates des commentaires. Chaque résultat porte son fil — commentaire de tête, nombre de
+réponses, réponses de la chaîne — et le lien vers le commentaire sous sa vidéo. Le texte d'un
+commentaire est écrit par des inconnus : l'outil MCP le présente comme une donnée à citer, jamais
+comme une consigne.
+
 ## 3. Une question
 
 `repondre()` (`src/core/answer.ts`) est la seule fonction de réponse ; le CLI,
@@ -313,7 +363,7 @@ chemin général, puis extractif pour les questions générales ; lot de rédact
 
 ## 4. Les façades
 
-- **CLI** (`src/cli/`) : `ask`, `chat` (relances), `collections`, `journal`, `stats`,
+- **CLI** (`src/cli/`) : `ask`, `chat` (relances), `comments` (commentaires YouTube), `collections`, `journal`, `stats`,
   `update` et les commandes d'indexation ; `--collection` limite une question à une chaîne.
 - **Interface web** (`src/web/`) : page autonome sans dépendance
   (`src/web/public/index.html`), servie sur le port 3210 (127.0.0.1 hors conteneur). Onglet *Rechercher* :
@@ -324,7 +374,7 @@ chemin général, puis extractif pour les questions générales ; lot de rédact
   (titre, description sans gabarit, plans ; `GET /api/videos/<id>/proches`), une
   piste à explorer, jamais une preuve. Onglet *Réglages* : mode (local ou OpenRouter), état des serveurs locaux et jeton Hugging Face du juge, clé OpenRouter et modèle de réponse, mot de passe de l'interface
   (la configuration par `.env` reste possible pour la ligne de commande). Onglet *Administration* : dépôt de fichiers
-  `video--<id>.json` (validés contre le schéma, nommés d'après leur identifiant,
+  `video--<id>.json` et `comments--<id>.json` (validés contre leur schéma, nommés d'après leur identifiant,
   jamais d'après le nom envoyé), mise à jour du corpus en tâche de fond avec son
   journal, état de chaque vidéo (enrichissement, vecteurs). Dès deux chaînes, un
   bilan par chaîne (vidéos, durée, période, extraits, enrichissement, vecteurs) et
@@ -336,10 +386,11 @@ chemin général, puis extractif pour les questions générales ; lot de rédact
   seulement (pas de requête forgée depuis un autre site), corps borné (413 au-delà,
   400 s'il est illisible), quatre questions simultanées au plus (429 au-delà),
   texte toujours inséré comme texte.
-- **Serveur MCP** (`src/mcp/`) : six outils de consultation (`lister_videos`,
-  `chercher`, `chercher_plan`, `lire_contexte`, `chercher_infos_video`, `stats`)
-  pour qu'un assistant IA interroge le corpus lui-même ; `stats` liste les
-  collections, et les quatre outils de recherche acceptent `collection`.
+- **Serveur MCP** (`src/mcp/`) : sept outils de consultation (`lister_videos`,
+  `chercher`, `chercher_plan`, `lire_contexte`, `chercher_infos_video`, `chercher_commentaires`,
+  `stats`) pour qu'un assistant IA interroge le corpus lui-même ; `stats` liste les
+  collections, et les cinq outils de recherche acceptent `collection`. `chercher_commentaires`
+  cherche à part, dans les commentaires YouTube (§2.4).
 
 ## 5. La base
 

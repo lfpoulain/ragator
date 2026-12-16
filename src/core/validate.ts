@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const { Ajv } = require('ajv') as { Ajv: AjvConstructor };
 const addFormats = require('ajv-formats') as FormatsPlugin;
 const PROJECT_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
-const SCHEMA_PATH = join(PROJECT_ROOT, 'schemas', 'corpus.schema.json');
+const SCHEMAS_DIR = join(PROJECT_ROOT, 'schemas');
 
 export interface CorpusProvenance {
   runId: string;
@@ -92,29 +92,33 @@ export type ValidationResult =
   | { ok: true; doc: CorpusDocument }
   | { ok: false; issues: string[] };
 
-let compiled: ValidateFunction | undefined;
+const validators = new Map<string, ValidateFunction>();
 
-function getValidator(): ValidateFunction {
+function getValidator(file: string): ValidateFunction {
+  let compiled = validators.get(file);
   if (!compiled) {
-    const schema = JSON.parse(readFileSync(SCHEMA_PATH, 'utf8')) as object;
+    const schema = JSON.parse(readFileSync(join(SCHEMAS_DIR, file), 'utf8')) as object;
     const ajv = new Ajv({ allErrors: true, strict: false });
     addFormats(ajv);
     compiled = ajv.compile(schema);
+    validators.set(file, compiled);
   }
   return compiled;
 }
 
-export function validateSchema(doc: unknown): ValidationResult {
-  const validate = getValidator();
-  if (validate(doc)) {
-    return { ok: true, doc: doc as CorpusDocument };
-  }
-  const errors = validate.errors ?? [];
-  const issues = errors.map((err: { instancePath: string; message?: string }) => {
+/** Écarts d'un document au schéma `schemas/<file>` ; liste vide s'il le respecte. */
+export function schemaIssues(file: string, doc: unknown): string[] {
+  const validate = getValidator(file);
+  if (validate(doc)) return [];
+  return (validate.errors ?? []).map((err: { instancePath: string; message?: string }) => {
     const path = err.instancePath === '' ? '(racine)' : err.instancePath;
     return `schéma : ${path} ${err.message ?? 'invalide'}`;
   });
-  return { ok: false, issues };
+}
+
+export function validateSchema(doc: unknown): ValidationResult {
+  const issues = schemaIssues('corpus.schema.json', doc);
+  return issues.length > 0 ? { ok: false, issues } : { ok: true, doc: doc as CorpusDocument };
 }
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;

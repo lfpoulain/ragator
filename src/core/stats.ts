@@ -34,6 +34,12 @@ export interface StatsData {
   };
   /** Tâches de l'index : communes à tout le corpus. */
   jobs: Array<{ type: string; state: string; count: number }>;
+  /**
+   * Commentaires YouTube ingérés (corpus à part, hors de la recherche des vidéos) : leur nombre, les vidéos
+   * dont un fichier de commentaires est ingéré, la collecte la plus récente, et les vecteurs qui restent à
+   * calculer (hors de `embeddings`, qui décrit l'index des vidéos).
+   */
+  comments: { total: number; videos: number; lastFetchedAt: string | null; pendingVectors: number };
 }
 
 /** État du corpus indexé, ou d'une seule collection (chaîne YouTube). */
@@ -88,6 +94,12 @@ export function stats(pool: Pool, options: { collection?: string | null } = {}):
        FROM ${ofVideo('chunks')}`,
       params,
     );
+    const { rows: commentRows } = await db.query<{ total: string; pending: string; videos: string; last_fetched_at: string | null }>(
+      `SELECT c.total, c.pending, f.videos, f.last_fetched_at
+       FROM (SELECT count(*) AS total, count(*) FILTER (WHERE x.embedding IS NULL) AS pending FROM ${ofVideo('comments')}) c,
+            (SELECT count(*) AS videos, max(x.fetched_at)::text AS last_fetched_at FROM ${ofVideo('comment_files')}) f`,
+      params,
+    );
     const video = videoRows[0];
     const entry = entryRows[0];
     const chunk = { total: Number(chunkRows[0]?.total ?? 0), enriched: Number(chunkRows[0]?.enriched ?? 0), done: Number(chunkRows[0]?.done ?? 0) };
@@ -116,6 +128,12 @@ export function stats(pool: Pool, options: { collection?: string | null } = {}):
         lastAt: lastRows[0]?.last_at ?? null,
       },
       jobs: jobRows.map((r) => ({ type: r.type, state: r.state, count: Number(r.count) })),
+      comments: {
+        total: Number(commentRows[0]?.total ?? 0),
+        videos: Number(commentRows[0]?.videos ?? 0),
+        lastFetchedAt: commentRows[0]?.last_fetched_at ?? null,
+        pendingVectors: Number(commentRows[0]?.pending ?? 0),
+      },
     };
     return { data, ...versions, truncated: false, nextCursor: null };
   });

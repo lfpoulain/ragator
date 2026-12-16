@@ -231,6 +231,8 @@ Pour un gros volume, montez directement le dossier dans le conteneur (dans `comp
 
 Le format est décrit par [schemas/corpus.schema.json](schemas/corpus.schema.json). Deux exemples complets sont dans [tests/fixtures/](tests/fixtures/). Ragator indexe les fichiers `video--<id>.json`, ignore les fichiers de provenance `.local.json` et accepte jusqu’à 24 heures par vidéo. Chaque vidéo est rangée dans la collection de sa chaîne (« Ma Chaîne, sous-titre » → `ma-chaine`).
 
+Les commentaires YouTube d'une vidéo se déposent de la même façon, dans un fichier `comments--<id>.json` décrit par [schemas/comments.schema.json](schemas/comments.schema.json) ([exemple](tests/fixtures/comments/)). Ragator les range à part des vidéos : ils ont leur propre recherche (commande `comments`, outil MCP `chercher_commentaires`) et n'entrent jamais dans les réponses sur le contenu des vidéos.
+
 ## Utilisation
 
 ### Interface web
@@ -284,6 +286,7 @@ docker exec -it ragator ragator journal --echecs # questions posées sans répon
 | `chat` | conversation avec relances ; `/reset` efface l'historique |
 | `update [--surveiller N]` | indexe les vidéos nouvelles ou modifiées (toutes les N minutes avec `--surveiller`) |
 | `collections` | chaînes du corpus, avec leur clé et leur nombre de vidéos |
+| `comments ["question"]` | commentaires YouTube : recherche par les mots et le sens, ou liste triée avec son compte exact ; `--video id`, `--auteur pseudo`, `--de spectateurs\|chaine`, `--tri pertinence\|recents\|aimes`, `--depuis`, `--jusqu`, `--collection clé`, `--json` |
 | `journal [--echecs --jours N]` | questions posées : refus, rien de cité, erreurs |
 | `stats` | état du corpus, des vecteurs et des index |
 
@@ -291,7 +294,7 @@ La ligne de commande et le serveur MCP utilisent le mode et les réglages choisi
 
 ### Serveur MCP
 
-Ragator expose six outils de consultation à un client IA (Claude Desktop, Claude Code, Cursor…). Le client rédige la réponse à partir des passages et des liens horodatés renvoyés par ces outils.
+Ragator expose sept outils de consultation à un client IA (Claude Desktop, Claude Code, Cursor…). Le client rédige la réponse à partir des passages et des liens horodatés renvoyés par ces outils. L’un d’eux, `chercher_commentaires`, cherche à part dans les commentaires YouTube des vidéos.
 
 **En HTTP**, sur l'adresse de l'interface, au chemin `/mcp`. Les règles d'accès sont celles de l'interface : aucun mot de passe depuis un réseau de `RAGATOR_TRUSTED_NETWORKS`, le mot de passe en HTTP Basic partout ailleurs. Toute requête envoyée par une page web (en-tête `Origin`) est refusée.
 

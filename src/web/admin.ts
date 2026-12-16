@@ -2,14 +2,15 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join, resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { getConfig } from '../config.js';
+import { COMMENTS_FILENAME, looksLikeCommentsDocument, validateCommentsDocument } from '../core/comments.js';
 import { CORPUS_FILENAME } from '../core/ingest.js';
-import { updateCorpus, type UpdateReport } from '../core/update.js';
+import { commentsSummary, updateCorpus, type UpdateReport } from '../core/update.js';
 import { parseCorpusJson, validateCorpusDocument } from '../core/validate.js';
 import { enrichLlmFromConfig } from '../providers/llm.js';
 
 /**
  * Administration du corpus depuis l'interface web : dépôt de nouveaux fichiers
- * `video--<id>.json` (validés contre le schéma avant d'être écrits), mise à jour
+ * `video--<id>.json` et `comments--<id>.json` (validés contre leur schéma avant d'être écrits), mise à jour
  * en tâche de fond (ingestion, enrichissement, vecteurs) avec son journal, et
  * état de chaque vidéo. Une seule mise à jour à la fois.
  */
@@ -28,8 +29,13 @@ export interface UpdateJob {
 export interface UploadResult {
   name: string;
   ok: boolean;
+  /** Ce que le fichier décrit : une vidéo, ou les commentaires d'une vidéo. */
+  kind?: 'video' | 'comments';
   videoId?: string;
+  /** Titre de la vidéo (fichier de vidéo). */
   title?: string;
+  /** Nombre de commentaires (fichier de commentaires). */
+  comments?: number;
   /** `nouvelle` : fichier ajouté ; `modifiée` : remplace une version différente ; `identique` : déjà présent. */
   status?: 'nouvelle' | 'modifiée' | 'identique';
   issues?: string[];
@@ -77,7 +83,8 @@ export function createAdmin(pool: Pool, options: { corpusDir?: string } = {}) {
         for (const note of report.notes) log(note);
         const counts =
           `${report.ingested.length} vidéo(s) ingérée(s), ${report.enriched} bloc(s) enrichi(s), ` +
-          `${report.embedded} vecteur(s), ${report.failures.length} échec(s)`;
+          `${report.embedded} vecteur(s), ${report.failures.length} échec(s)` +
+          (report.comments.videos > 0 ? ` · commentaires : ${commentsSummary(report.comments)}` : '');
         log(counts);
         // Un refus du compte prime : c'est la cause à corriger, les chiffres restent au journal.
         job.summary = report.refused?.summary ?? (report.state === 'partial' ? report.notes.join(' · ') : counts);
@@ -126,24 +133,46 @@ export function createAdmin(pool: Pool, options: { corpusDir?: string } = {}) {
     } catch {
       return { name, ok: false, issues: ['ce n’est pas un JSON lisible'] };
     }
+    /** Écrit le fichier sous le nom que son contenu impose ; rien n'est réécrit s'il est déjà là à l'identique. */
+    const store = (file: string): NonNullable<UploadResult['status']> => {
+      mkdirSync(corpusDir, { recursive: true });
+      const path = join(corpusDir, file);
+      const status = !existsSync(path) ? 'nouvelle' : readFileSync(path, 'utf8').replace(/^\uFEFF/, '') === normalized ? 'identique' : 'modifiée';
+      if (status !== 'identique') writeFileSync(path, normalized, 'utf8');
+      return status;
+    };
+    if (looksLikeCommentsDocument(parsed)) {
+      const validation = validateCommentsDocument(parsed);
+      if (!validation.ok) return { name, ok: false, issues: validation.issues.slice(0, 8) };
+      const { doc } = validation;
+      return { name, ok: true, kind: 'comments', videoId: doc.videoId, comments: doc.comments.length, status: store(`comments--${doc.videoId}.json`) };
+    }
     const validation = validateCorpusDocument(parsed);
     if (!validation.ok) return { name, ok: false, issues: validation.issues.slice(0, 8) };
     const { doc } = validation;
     if (!VIDEO_ID.test(doc.videoId)) return { name, ok: false, issues: [`identifiant de vidéo invalide : ${doc.videoId}`] };
-    mkdirSync(corpusDir, { recursive: true });
-    const path = join(corpusDir, `video--${doc.videoId}.json`);
-    const status = !existsSync(path) ? 'nouvelle' : readFileSync(path, 'utf8').replace(/^\uFEFF/, '') === normalized ? 'identique' : 'modifiée';
-    if (status !== 'identique') writeFileSync(path, normalized, 'utf8');
-    return { name, ok: true, videoId: doc.videoId, title: doc.source.title, status };
+    return { name, ok: true, kind: 'video', videoId: doc.videoId, title: doc.source.title, status: store(`video--${doc.videoId}.json`) };
   }
 
-  /** Fichiers du dossier du corpus pas encore dans la base (déposés, à ingérer). */
-  async function corpusState(): Promise<{ dir: string; files: number; notIngested: string[] }> {
-    const files = existsSync(corpusDir) ? readdirSync(corpusDir).filter((name) => CORPUS_FILENAME.test(name)) : [];
+  /**
+   * Fichiers du dossier du corpus pas encore dans la base (déposés, à ingérer). `comments` : la même chose
+   * pour les fichiers de commentaires, dont ceux qui attendent leur vidéo.
+   */
+  async function corpusState(): Promise<{ dir: string; files: number; notIngested: string[]; comments: { files: number; notIngested: string[] } }> {
+    const names = existsSync(corpusDir) ? readdirSync(corpusDir) : [];
+    const files = names.filter((name) => CORPUS_FILENAME.test(name));
+    const commentIds = names.filter((name) => COMMENTS_FILENAME.test(name)).map((name) => name.slice('comments--'.length, -'.json'.length));
+    const { rows: commentRows } = await pool.query<{ video_id: string }>('SELECT video_id FROM comment_files WHERE video_id = ANY($1::text[])', [commentIds]);
+    const withComments = new Set(commentRows.map((r) => r.video_id));
     const ids = files.map((name) => name.slice('video--'.length, -'.json'.length));
     const { rows } = await pool.query<{ video_id: string }>('SELECT video_id FROM videos WHERE video_id = ANY($1::text[])', [ids]);
     const known = new Set(rows.map((r) => r.video_id));
-    return { dir: corpusDir, files: ids.length, notIngested: ids.filter((id) => !known.has(id)) };
+    return {
+      dir: corpusDir,
+      files: ids.length,
+      notIngested: ids.filter((id) => !known.has(id)),
+      comments: { files: commentIds.length, notIngested: commentIds.filter((id) => !withComments.has(id)) },
+    };
   }
 
   /** Vidéos indexées, les plus récentes d'abord, avec l'état de leur enrichissement et de leurs vecteurs. */

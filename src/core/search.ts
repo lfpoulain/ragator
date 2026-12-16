@@ -556,7 +556,8 @@ async function assemble(
   return results;
 }
 
-function rrf(lists: Array<{ weight: number; ids: number[] }>): Array<[number, number]> {
+/** Fusion RRF de listes classées : chaque identifiant marque `poids / (60 + rang)` dans chaque liste. */
+export function rrf(lists: Array<{ weight: number; ids: number[] }>): Array<[number, number]> {
   const fused = new Map<number, number>();
   for (const { weight, ids } of lists) {
     ids.forEach((id, index) => fused.set(id, (fused.get(id) ?? 0) + weight / (RRF_K + index + 1)));

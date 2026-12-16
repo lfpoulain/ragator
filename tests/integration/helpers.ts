@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DESCRIPTION_LIST_PROMPT } from '../../src/core/description-list.js';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +8,8 @@ import { getPool } from '../../src/db/pool.js';
 import { ensureTestDatabase } from '../test-database.js';
 import { migrate } from '../../src/db/migrate.js';
 import type { LlmClient } from '../../src/providers/llm.js';
+import { EMBEDDING_COLUMN_DIMS } from '../../src/config.js';
+import type { EmbeddingClient } from '../../src/providers/embedding.js';
 
 export const FIXTURES_DIR = fileURLToPath(new URL('../fixtures', import.meta.url));
 
@@ -37,6 +40,26 @@ export async function resetDatabase(pool: Pool): Promise<void> {
        ('schema_version', '"2.0"'),
        ('index_version', '"lexical"')`,
   );
+}
+
+/** Encodeur déterministe sans réseau : sac de mots haché, normalisé. */
+export function bagOfWords(): EmbeddingClient & { texts: number } {
+  const client = {
+    model: 'sac-de-mots',
+    texts: 0,
+    async embed(texts: string[]) {
+      client.texts += texts.length;
+      return texts.map((text) => {
+        const vector = new Array<number>(EMBEDDING_COLUMN_DIMS).fill(0);
+        for (const word of text.toLowerCase().match(/\p{L}{3,}/gu) ?? []) {
+          vector[createHash('md5').update(word).digest().readUInt32BE(0) % EMBEDDING_COLUMN_DIMS]! += 1;
+        }
+        const norm = Math.hypot(...vector) || 1;
+        return norm === 1 && vector.every((v) => v === 0) ? vector.map((_, i) => (i === 0 ? 1 : 0)) : vector.map((v) => v / norm);
+      });
+    },
+  };
+  return client;
 }
 
 export function readFixture(videoId: string): string {

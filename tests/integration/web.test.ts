@@ -158,4 +158,33 @@ import { dbAvailable, FIXTURES_DIR, getTestPool, resetDatabase, setupDatabase } 
     const { videos } = (await (await fetch(`${base}/api/admin/videos`)).json()) as { videos: Array<{ videoId: string }> };
     expect(videos.map((v) => v.videoId)).toContain(first.videoId);
   });
+
+  it('administration : un fichier de commentaires se dépose comme une vidéo, puis s’ingère', async () => {
+    const post = async (content: string) =>
+      (await (
+        await fetch(`${base}/api/admin/upload`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'x.json', content }) })
+      ).json()) as { ok: boolean; kind?: string; status?: string; videoId?: string; comments?: number; issues?: string[] };
+    const video = readFileSync(join(FIXTURES_DIR, 'video--Gu8bnHQaG5s.json'), 'utf8');
+    expect(await post(video)).toMatchObject({ ok: true, kind: 'video', videoId: 'Gu8bnHQaG5s' });
+
+    const content = readFileSync(join(FIXTURES_DIR, 'comments', 'comments--Gu8bnHQaG5s.json'), 'utf8');
+    const doc = JSON.parse(content) as { comments: Array<{ id: string }> };
+    const refused = await post(JSON.stringify({ ...doc, comments: [...doc.comments, doc.comments[0]] }));
+    expect(refused.ok).toBe(false);
+    expect(refused.issues!.join(' ')).toContain('dupliqué');
+
+    expect(await post(content)).toMatchObject({ ok: true, kind: 'comments', status: 'nouvelle', videoId: 'Gu8bnHQaG5s', comments: 6 });
+    expect(readdirSync(adminDir)).toContain('comments--Gu8bnHQaG5s.json');
+    expect(await post(content)).toMatchObject({ ok: true, kind: 'comments', status: 'identique' });
+
+    await fetch(`${base}/api/admin/update`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ afterCurrent: true }) });
+    let status: { job: { state: string }; corpus: { comments: { files: number; notIngested: string[] } }; stats: { comments: { total: number; videos: number } } };
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      status = (await (await fetch(`${base}/api/admin/status`)).json()) as typeof status;
+    } while (status.job.state === 'running' || status.corpus.comments.notIngested.length > 0);
+    expect(status.job.state).toBe('done');
+    expect(status.corpus.comments).toEqual({ files: 1, notIngested: [] });
+    expect(status.stats.comments).toMatchObject({ total: 6, videos: 1 });
+  });
 });

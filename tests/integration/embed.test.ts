@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { ingestPaths } from '../../src/core/ingest.js';
@@ -8,29 +7,7 @@ import { hasVectorIndex } from '../../src/db/vector-index.js';
 import { nearbyVideos } from '../../src/core/nearby-videos.js';
 import { stats } from '../../src/core/stats.js';
 import { closePool } from '../../src/db/pool.js';
-import { EMBEDDING_COLUMN_DIMS } from '../../src/config.js';
-import type { EmbeddingClient } from '../../src/providers/embedding.js';
-import { dbAvailable, FIXTURES_DIR, getTestPool, resetDatabase, setupDatabase } from './helpers.js';
-
-/** Encodeur déterministe sans réseau : sac de mots haché, normalisé. */
-function bagOfWords(): EmbeddingClient & { texts: number } {
-  const client = {
-    model: 'sac-de-mots',
-    texts: 0,
-    async embed(texts: string[]) {
-      client.texts += texts.length;
-      return texts.map((text) => {
-        const vector = new Array<number>(EMBEDDING_COLUMN_DIMS).fill(0);
-        for (const word of text.toLowerCase().match(/\p{L}{3,}/gu) ?? []) {
-          vector[createHash('md5').update(word).digest().readUInt32BE(0) % EMBEDDING_COLUMN_DIMS]! += 1;
-        }
-        const norm = Math.hypot(...vector) || 1;
-        return norm === 1 && vector.every((v) => v === 0) ? vector.map((_, i) => (i === 0 ? 1 : 0)) : vector.map((v) => v / norm);
-      });
-    },
-  };
-  return client;
-}
+import { bagOfWords, dbAvailable, FIXTURES_DIR, getTestPool, resetDatabase, setupDatabase } from './helpers.js';
 
 (dbAvailable ? describe : describe.skip)('encodage des entrées et des blocs de 30 s', () => {
   let pool: Pool;

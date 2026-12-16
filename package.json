@@ -18,6 +18,7 @@
     "stats": "tsx src/cli/index.ts stats",
     "collections": "tsx src/cli/index.ts collections",
     "journal": "tsx src/cli/index.ts journal",
+    "comments": "tsx src/cli/index.ts comments",
     "ask": "tsx src/cli/index.ts ask",
     "chat": "tsx src/cli/index.ts chat",
     "web": "tsx src/cli/index.ts web",

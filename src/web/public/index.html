@@ -390,7 +390,7 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
     <div class="cols">
       <div class="card">
         <h2>Ajouter des vidéos</h2>
-        <p class="hint">Un fichier <code>video--&lt;id&gt;.json</code> par vidéo (format <code>schemas/corpus.schema.json</code>), vérifié avant d’être ajouté. Mettez ensuite l’index à jour.</p>
+        <p class="hint">Un fichier <code>video--&lt;id&gt;.json</code> par vidéo (format <code>schemas/corpus.schema.json</code>), vérifié avant d’être ajouté. Mettez ensuite l’index à jour. Les fichiers <code>comments--&lt;id&gt;.json</code> (commentaires d’une vidéo, format <code>schemas/comments.schema.json</code>) se déposent au même endroit.</p>
         <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choisir des fichiers JSON">
           <strong>Déposez vos fichiers ici</strong>ou cliquez pour les choisir
         </div>
@@ -1037,6 +1037,10 @@ function renderStats(s) {
     statCard('Vecteurs', num(e.done), e.pending ? num(e.pending) + ' en attente' : (e.vectorIndex ? 'index à jour' : 'index absent')),
     statCard('Vecteurs de vidéo', num(e.videos.done) + ' / ' + num(s.videos), e.videos.pending ? num(e.videos.pending) + ' en attente' : 'à jour'),
   );
+  // Corpus à part : la carte n'apparaît qu'une fois des commentaires ingérés.
+  if (s.comments && s.comments.videos) {
+    box.append(statCard('Commentaires', num(s.comments.total), 'sur ' + plural(s.comments.videos, 'vidéo') + (s.comments.lastFetchedAt ? ', collecte du ' + readableDate(s.comments.lastFetchedAt) : '')));
+  }
   if (!s.collection) { stat = s; showCorpus(); }
 }
 
@@ -1056,6 +1060,7 @@ function renderHealth(s, job, corpus) {
   if (s.chunks.pendingEnrichment) todo.push(plural(s.chunks.pendingEnrichment, 'passage') + ' à enrichir');
   const vectors = e.pending + (e.videos?.pending || 0);
   if (vectors) todo.push(plural(vectors, 'vecteur') + ' en attente');
+  if (s.comments && s.comments.pendingVectors) todo.push(plural(s.comments.pendingVectors, 'vecteur') + ' de commentaires en attente');
   if (!e.vectorIndex && e.done) todo.push('index vectoriel absent');
   let cls, title, sub;
   if (job.state === 'running') {
@@ -1127,7 +1132,10 @@ function renderJob(job, corpus) {
   $('jobstate').textContent = refused || label; $('jobstate').className = 'badge ' + cls;
   $('jobstate').title = ['partial', 'error'].includes(job.state) && job.summary ? job.summary : '';
   const when = job.finishedAt && job.state !== 'running' ? ' · terminée le ' + readableDate(job.finishedAt) : '';
-  $('corpusinfo').textContent = plural(corpus.files, 'fichier') + ' dans le dossier' + (corpus.notIngested.length ? ' · ' + corpus.notIngested.length + ' à ingérer' : '') + when;
+  const comments = corpus.comments && corpus.comments.files
+    ? ' · ' + plural(corpus.comments.files, 'fichier') + ' de commentaires' + (corpus.comments.notIngested.length ? ' (' + corpus.comments.notIngested.length + ' à ingérer)' : '')
+    : '';
+  $('corpusinfo').textContent = plural(corpus.files, 'fichier') + ' dans le dossier' + (corpus.notIngested.length ? ' · ' + corpus.notIngested.length + ' à ingérer' : '') + comments + when;
   const log = $('log');
   log.hidden = !job.log.length; $('nolog').hidden = Boolean(job.log.length);
   if (job.log.length) {
@@ -1199,6 +1207,8 @@ $('sort').onchange = () => { shown = 50; renderVideos(); };
 document.querySelectorAll('input[name=vstate]').forEach((r) => r.addEventListener('change', () => { shown = 50; renderVideos(); }));
 $('moreVideos').onclick = () => { shown += 100; renderVideos(); };
 
+// Un fichier de commentaires reçoit les mêmes états qu'une vidéo, accordés.
+const COMMENTS_STATUS = { nouvelle: 'nouveaux', modifiée: 'modifiés', identique: 'identiques' };
 async function upload(files) {
   let changed = false;
   for (const file of files) {
@@ -1213,8 +1223,9 @@ async function upload(files) {
       const result = await api('/api/admin/upload', { name: file.name, content: await file.text() });
       if (result.ok) {
         if (result.status !== 'identique') changed = true;
-        badge.textContent = result.status; badge.className = 'badge ' + (result.status === 'identique' ? 'idle' : 'ok');
-        name.textContent = result.title + ' (' + result.videoId + ')';
+        const ofComments = result.kind === 'comments';
+        badge.textContent = ofComments ? COMMENTS_STATUS[result.status] : result.status; badge.className = 'badge ' + (result.status === 'identique' ? 'idle' : 'ok');
+        name.textContent = (ofComments ? plural(result.comments, 'commentaire') : result.title) + ' (' + result.videoId + ')';
       } else {
         badge.textContent = 'refusé'; badge.className = 'badge err';
         const issues = el('span', 'issues', (result.issues || []).join(' · ')); name.append(issues);

@@ -1,20 +1,23 @@
+import { basename } from 'node:path';
 import type { Pool } from 'pg';
 import { getConfig } from '../config.js';
 import { canConnect, closePool, getPool } from '../db/pool.js';
 import { prewarmVectorIndexes } from '../db/vector-index.js';
 import { migrate } from '../db/migrate.js';
+import { COMMENTS_FILENAME, ingestCommentsPaths } from '../core/comments.js';
+import { chercherCommentaires, type CommentSort } from '../core/comments-search.js';
 import { ingestPaths } from '../core/ingest.js';
 import { embedPending, resetEmbeddings } from '../core/embed.js';
 import { enrichPending } from '../core/enrich.js';
-import { updateCorpus } from '../core/update.js';
+import { commentsSummary, updateCorpus } from '../core/update.js';
 import { stats } from '../core/stats.js';
 import { enrichLlmFromConfig } from '../providers/llm.js';
 import { createWebServer } from '../web/server.js';
-import { listCollections } from '../core/collections.js';
+import { listCollections, resolveCollection } from '../core/collections.js';
 import { readQuestionLog } from '../db/question-log.js';
 import { ask } from './ask.js';
 import { chat } from './chat.js';
-import { printStats } from './print.js';
+import { printComments, printStats } from './print.js';
 import { Args } from './args.js';
 import { applyStoredSettings } from '../settings.js';
 
@@ -23,7 +26,7 @@ const USAGE = `Ragator — commandes :
 Base et corpus
   npm run db:migrate                          applique les migrations
   npm run update [-- --surveiller <minutes>]  ingestion + enrichissement + vecteurs des vidéos nouvelles ou modifiées
-  npm run ingest [-- <fichier|dossier>…]      étape 1 seule : ingestion (défaut : CORPUS_DIR)
+  npm run ingest [-- <fichier|dossier>…]      étape 1 seule : ingestion des vidéos et des commentaires (défaut : CORPUS_DIR)
   npm run enrich [-- --videos N]              étape 2 seule : contexte et mots-clés des blocs de 30 s (LLM)
   npm run embed [-- --reset]                  étape 3 seule : vecteurs manquants et index HNSW (--reset : changement de modèle)
   npm run stats [-- --json]                   état du corpus indexé
@@ -32,6 +35,8 @@ Questions
   npm run ask -- "question" [--approfondi|--court|--extractif] [--sources N] [--collection clé] [--json]
   npm run chat [-- --detaille --collection clé] conversation avec relances (« et dans cette vidéo ? »)
   npm run collections                         chaînes du corpus (--collection limite une question à l'une d'elles)
+  npm run comments [-- "question" --video id --collection clé --auteur pseudo --de spectateurs|chaine --tri pertinence|recents|aimes --depuis AAAA-MM-JJ --jusqu AAAA-MM-JJ --limite N --json]
+                                              commentaires YouTube : recherche par les mots et le sens, ou liste triée avec son compte exact
   npm run journal [-- --echecs --jours N]     questions posées (web, ligne de commande) ; --echecs : refus, rien de cité, erreurs
   npm run web [-- --port 3210 --mettre-a-jour] interface web locale (http://127.0.0.1:3210), recherche et administration
   npm run --silent mcp                        serveur MCP en stdio, pour un client IA`;
@@ -71,6 +76,7 @@ const commands: Record<string, (args: Args) => Promise<number>> = {
           `[${new Date().toLocaleTimeString('fr-FR')}] ${report.ingested.length} vidéo(s) ingérée(s), ${report.enriched} bloc(s) enrichi(s), ` +
             `${report.embedded} vecteur(s), ${report.failures.length} échec(s) — ${((Date.now() - started) / 1000).toFixed(0)} s`,
         );
+        if (report.comments.videos > 0) console.log(`  commentaires : ${commentsSummary(report.comments)}`);
         for (const note of report.notes) console.log(`  ${note}`);
         if (report.refused) console.error(`ARRÊT : ${report.refused.summary}`);
         return report.state === 'done' ? 0 : 1;
@@ -90,13 +96,20 @@ const commands: Record<string, (args: Args) => Promise<number>> = {
   ingest: (args) =>
     withDatabase(async (pool) => {
       const paths = args.positional();
-      const report = await ingestPaths(pool, paths.length > 0 ? paths : [getConfig().corpusDir]);
+      const targets = paths.length > 0 ? paths : [getConfig().corpusDir];
+      // Un fichier de commentaires nommé sur la ligne de commande n'est pas une vidéo ; un dossier porte les deux.
+      const report = await ingestPaths(pool, targets.filter((path) => !COMMENTS_FILENAME.test(basename(path))));
       for (const r of report.results) {
         console.log(`${r.status.padEnd(10)} ${r.videoId}  entrées=${r.entries} fenêtres=${r.windows}${r.durationEstimated ? ' durée_estimée' : ''}`);
       }
-      for (const failure of report.failures) console.error(`ÉCHEC      ${failure.file}\n           ${failure.error}`);
-      console.log(`\n${report.results.length} fichier(s) traité(s), ${report.failures.length} échec(s).`);
-      return report.failures.length > 0 ? 1 : 0;
+      const comments = await ingestCommentsPaths(pool, targets);
+      for (const r of comments.results) {
+        console.log(`${r.status.padEnd(10)} ${r.videoId}  commentaires=${r.comments} ajoutés=${r.added} modifiés=${r.edited} retirés=${r.removed}`);
+      }
+      const failures = [...report.failures, ...comments.failures];
+      for (const failure of failures) console.error(`ÉCHEC      ${failure.file}\n           ${failure.error}`);
+      console.log(`\n${report.results.length + comments.results.length} fichier(s) traité(s), ${failures.length} échec(s).`);
+      return failures.length > 0 ? 1 : 0;
     }),
 
   enrich: (args) =>
@@ -151,6 +164,34 @@ const commands: Record<string, (args: Args) => Promise<number>> = {
       const list = await listCollections(pool);
       if (args.has('--json')) console.log(JSON.stringify(list, null, 2));
       else for (const c of list) console.log(`${c.key.padEnd(28)} ${String(c.videos).padStart(5)} vidéo(s)  ${c.channel}`);
+      return 0;
+    }),
+
+  comments: (args) =>
+    withDatabase(async (pool) => {
+      const valued = ['--video', '--collection', '--auteur', '--de', '--tri', '--depuis', '--jusqu', '--limite'];
+      const query = args.positional(valued).join(' ').trim();
+      const sorts: Record<string, CommentSort> = { pertinence: 'relevance', recents: 'recent', aimes: 'likes' };
+      const sort = args.value('--tri');
+      const from = args.value('--de');
+      if (sort !== undefined && !sorts[sort]) throw new Error('--tri attend pertinence, recents ou aimes');
+      if (from !== undefined && from !== 'spectateurs' && from !== 'chaine') throw new Error('--de attend spectateurs ou chaine');
+      const collection = args.value('--collection');
+      const dateFrom = args.value('--depuis');
+      const dateTo = args.value('--jusqu');
+      const limit = args.int('--limite');
+      const { data } = await chercherCommentaires(pool, {
+        ...(query ? { query } : {}),
+        ...(sort ? { sort: sorts[sort]! } : {}),
+        ...(from ? { from: from === 'chaine' ? ('channel' as const) : ('viewers' as const) } : {}),
+        ...(collection ? { collection: await resolveCollection(pool, collection) } : {}),
+        ...(args.value('--video') ? { videoId: args.value('--video')! } : {}),
+        ...(args.value('--auteur') ? { author: args.value('--auteur')! } : {}),
+        ...(dateFrom || dateTo ? { dateRange: { ...(dateFrom ? { from: dateFrom } : {}), ...(dateTo ? { to: dateTo } : {}) } } : {}),
+        ...(limit ? { limit } : {}),
+      });
+      if (args.has('--json')) console.log(JSON.stringify(data, null, 2));
+      else printComments(data);
       return 0;
     }),
 

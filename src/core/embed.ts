@@ -30,11 +30,15 @@ export interface EmbedResult {
 
 const LOCK = "hashtext('ragator:embed')";
 
-/** Tables encodées, dans l'ordre : les entrées, puis les blocs de 30 s ; les vidéos ensuite (`embedVideos`). */
+/**
+ * Tables encodées, dans l'ordre : les entrées, puis les blocs de 30 s, puis les commentaires (corpus à part,
+ * hors de `index_version`) ; les vidéos ensuite (`embedVideos`). `hash` : l'empreinte du texte encodé.
+ */
 const TARGETS = [
-  { table: 'entries', text: 'search_text', order: 'video_id, source_id' },
+  { table: 'entries', text: 'search_text', hash: 'text_hash', order: 'video_id, source_id' },
   // Un bloc enrichi (`npm run enrich`) est encodé avec sa phrase de contexte et ses mots-clés.
-  { table: 'chunks', text: "text || coalesce(E'\\n' || enrichment, '')", order: 'video_id, start_s' },
+  { table: 'chunks', text: "text || coalesce(E'\\n' || enrichment, '')", hash: 'text_hash', order: 'video_id, start_s' },
+  { table: 'comments', text: 'embed_text', hash: 'embed_hash', order: 'id' },
 ] as const;
 
 async function counts(pool: Pool): Promise<{ pending: number; total: number }> {
@@ -47,6 +51,8 @@ async function counts(pool: Pool): Promise<{ pending: number; total: number }> {
        SELECT count(*) FILTER (WHERE embedding IS NULL), count(*) FROM videos
        UNION ALL
        SELECT count(*) FILTER (WHERE embedding IS NULL), count(*) FROM description_lines
+       UNION ALL
+       SELECT count(*) FILTER (WHERE embedding IS NULL), count(*) FROM comments
      ) t`,
   );
   return { pending: Number(rows[0]?.pending ?? 0), total: Number(rows[0]?.total ?? 0) };
@@ -162,7 +168,7 @@ export async function embedPending(pool: Pool, options: EmbedOptions = {}): Prom
       for (;;) {
         if (options.maxBatches !== undefined && batches >= options.maxBatches) break;
         const { rows: batch } = await pool.query<{ id: string; text: string; text_hash: string }>(
-          `SELECT id, ${target.text} AS text, text_hash FROM ${target.table}
+          `SELECT id, ${target.text} AS text, ${target.hash} AS text_hash FROM ${target.table}
            WHERE embedding IS NULL
            ORDER BY ${target.order}
            LIMIT $1`,
@@ -181,7 +187,7 @@ export async function embedPending(pool: Pool, options: EmbedOptions = {}): Prom
           const result = await client.query(
             `UPDATE ${target.table} t SET embedding = x.embedding::halfvec
              FROM unnest($1::bigint[], $2::text[], $3::text[]) AS x(id, text_hash, embedding)
-             WHERE t.id = x.id AND t.text_hash = x.text_hash AND t.embedding IS NULL`,
+             WHERE t.id = x.id AND t.${target.hash} = x.text_hash AND t.embedding IS NULL`,
             [batch.map((r) => r.id), batch.map((r) => r.text_hash), vectors.map(vectorLiteral)],
           );
           // Les vecteurs et leur version deviennent visibles dans le même commit,
@@ -281,10 +287,12 @@ export async function resetEmbeddings(pool: Pool): Promise<void> {
     await client.query('DROP INDEX IF EXISTS entries_embedding_idx');
     await client.query('DROP INDEX IF EXISTS chunks_embedding_idx');
     await client.query('DROP INDEX IF EXISTS videos_embedding_idx');
+    await client.query('DROP INDEX IF EXISTS comments_embedding_idx');
     await client.query('UPDATE entries SET embedding = NULL WHERE embedding IS NOT NULL');
     await client.query('UPDATE chunks SET embedding = NULL WHERE embedding IS NOT NULL');
     await client.query('UPDATE videos SET embedding = NULL, embedding_hash = NULL WHERE embedding IS NOT NULL');
     await client.query('UPDATE description_lines SET embedding = NULL WHERE embedding IS NOT NULL');
+    await client.query('UPDATE comments SET embedding = NULL WHERE embedding IS NOT NULL');
     await client.query(`DELETE FROM corpus_meta WHERE key IN ('embedding_model', 'embedding_dims')`);
     await refreshIndexVersion(client);
   });

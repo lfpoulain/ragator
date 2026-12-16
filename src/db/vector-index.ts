@@ -7,6 +7,11 @@ const INDEXES = [
   { name: 'chunks_embedding_idx', table: 'chunks' },
   { name: 'videos_embedding_idx', table: 'videos' },
 ] as const;
+/**
+ * Index HNSW des commentaires (migration 0013) : construit avec les autres, jamais préchauffé. Leur
+ * recherche est occasionnelle, et la mémoire du préchauffage reste à la recherche dans les vidéos.
+ */
+const UNWARMED_INDEXES = [{ name: 'comments_embedding_idx', table: 'comments' }] as const;
 
 export async function hasVectorIndex(db: Db, name: string = INDEXES[0].name): Promise<boolean> {
   const { rows } = await db.query<{ exists: boolean }>(
@@ -64,7 +69,7 @@ export async function prewarmVectorIndexes(pool: Pool): Promise<string[]> {
  */
 export async function ensureVectorIndex(pool: Pool): Promise<boolean> {
   let created = false;
-  for (const { name, table } of INDEXES) {
+  for (const { name, table } of [...INDEXES, ...UNWARMED_INDEXES]) {
     if (await hasVectorIndex(pool, name)) continue;
     await withTransaction(pool, async (client) => {
       await client.query(`SET LOCAL maintenance_work_mem = '256MB'`);
