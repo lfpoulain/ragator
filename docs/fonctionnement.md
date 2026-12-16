@@ -131,6 +131,22 @@ réponse, puis le commentaire : un commentaire court ne dit pas de quoi il parle
 (« pareil chez moi ») n'a de sens qu'avec son fil. Un commentaire modifié perd son vecteur, ses
 réponses aussi ; les autres gardent le leur.
 
+**Étiquettes** (`src/core/comments-label.ts`, questions dans `src/prompts/comment-labels.ts`, migration
+0014). Le modèle de décision — le juge configuré — reçoit pour chaque commentaire le titre de la vidéo,
+le commentaire de tête s'il s'agit d'une réponse, et le commentaire, et répond à cinq questions dans un
+seul appel : avis positif, avis négatif, question, suggestion, correction d'une erreur de la vidéo. Les
+cinq probabilités sont gardées telles quelles (`comments.labels`), avec le modèle et la version des
+questions : le seuil (0,5 par défaut) se choisit à la lecture, sans rien recalculer. Un commentaire peut
+porter plusieurs étiquettes, ou aucune.
+
+L'étiquetage est la dernière étape de `update`, après les vecteurs, et reprend là où il s'est arrêté.
+Un commentaire modifié perd ses étiquettes ; changer la version des questions réétiquette tout. Un refus
+du compte arrête l'étape, une décision en échec laisse son commentaire en attente. Mesuré le 16/12 sur
+`liquid/d1.3-ultra` par OpenRouter : cinq questions pour environ 0,00002 $ et 0,3 s par commentaire,
+probabilités identiques d'un passage à l'autre. Les étiquettes attendues sortent sur seize commentaires
+écrits pour l'essai ; la justesse sur de vrais commentaires n'est pas mesurée, et les seuils sont réglés
+pour ce modèle seulement. Les questions ne nomment aucune chaîne ni aucun domaine.
+
 **Recherche** (`src/core/comments-search.ts`, commande `comments`, outil MCP `chercher_commentaires`).
 Elle a deux formes :
 
@@ -143,10 +159,16 @@ Elle a deux formes :
   un décompte lexical exact, sans synonymes.
 
 Filtres : chaîne du corpus, vidéo, auteur (pseudo ou identifiant de chaîne), origine (spectateurs ou
-chaîne), dates des commentaires. Chaque résultat porte son fil — commentaire de tête, nombre de
+chaîne), dates des commentaires, étiquettes (toutes celles demandées, au seuil choisi ; un commentaire
+pas encore étiqueté n'en porte aucune). Chaque résultat porte son fil — commentaire de tête, nombre de
 réponses, réponses de la chaîne — et le lien vers le commentaire sous sa vidéo. Le texte d'un
 commentaire est écrit par des inconnus : l'outil MCP le présente comme une donnée à citer, jamais
 comme une consigne.
+
+**Décompte** (`compterCommentaires`, `comments --compter`, outil MCP `compter_commentaires`) : pour les
+mêmes filtres, le nombre de commentaires et de personnes distinctes, au total et par étiquette, et la
+part déjà étiquetée. C'est un calcul exact de la base sur des étiquettes posées par un modèle : des
+ordres de grandeur, à donner avec leur seuil.
 
 ## 3. Une question
 
@@ -372,7 +394,10 @@ chemin général, puis extractif pour les questions générales ; lot de rédact
   (`GET /api/collections`, champ `collection` de `/api/ask`), et sur chaque
   miniature un bouton « ≈ proches » : les vidéos les plus proches par leur vecteur
   (titre, description sans gabarit, plans ; `GET /api/videos/<id>/proches`), une
-  piste à explorer, jamais une preuve. Onglet *Réglages* : mode (local ou OpenRouter), état des serveurs locaux et jeton Hugging Face du juge, clé OpenRouter et modèle de réponse, mot de passe de l'interface
+  piste à explorer, jamais une preuve. Onglet *Commentaires* (`POST /api/comments`, §2.4) :
+  recherche dans les commentaires YouTube, classée ou triée, avec les étiquettes à cocher, un filtre par auteur ou
+  par vidéo d'un clic, et le décompte par étiquette pour les mêmes filtres ; absent de la page des invités, et le
+  texte des commentaires n'y entre que comme texte. Onglet *Réglages* : mode (local ou OpenRouter), état des serveurs locaux et jeton Hugging Face du juge, clé OpenRouter et modèle de réponse, mot de passe de l'interface
   (la configuration par `.env` reste possible pour la ligne de commande). Onglet *Administration* : dépôt de fichiers
   `video--<id>.json` et `comments--<id>.json` (validés contre leur schéma, nommés d'après leur identifiant,
   jamais d'après le nom envoyé), mise à jour du corpus en tâche de fond avec son
@@ -386,11 +411,11 @@ chemin général, puis extractif pour les questions générales ; lot de rédact
   seulement (pas de requête forgée depuis un autre site), corps borné (413 au-delà,
   400 s'il est illisible), quatre questions simultanées au plus (429 au-delà),
   texte toujours inséré comme texte.
-- **Serveur MCP** (`src/mcp/`) : sept outils de consultation (`lister_videos`,
+- **Serveur MCP** (`src/mcp/`) : huit outils de consultation (`lister_videos`,
   `chercher`, `chercher_plan`, `lire_contexte`, `chercher_infos_video`, `chercher_commentaires`,
-  `stats`) pour qu'un assistant IA interroge le corpus lui-même ; `stats` liste les
-  collections, et les cinq outils de recherche acceptent `collection`. `chercher_commentaires`
-  cherche à part, dans les commentaires YouTube (§2.4).
+  `compter_commentaires`, `stats`) pour qu'un assistant IA interroge le corpus lui-même ; `stats` liste les
+  collections, et les six outils de recherche et de comptage acceptent `collection`. `chercher_commentaires`
+  et `compter_commentaires` travaillent à part, sur les commentaires YouTube (§2.4).
 
 ## 5. La base
 

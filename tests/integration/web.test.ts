@@ -187,4 +187,23 @@ import { dbAvailable, FIXTURES_DIR, getTestPool, resetDatabase, setupDatabase } 
     expect(status.corpus.comments).toEqual({ files: 1, notIngested: [] });
     expect(status.stats.comments).toMatchObject({ total: 6, videos: 1 });
   });
+
+  it('onglet Commentaires : recherche et décompte pour les mêmes filtres, entrées invalides refusées', async () => {
+    const post = (body: unknown) => fetch(`${base}/api/comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const all = (await (await post({})).json()) as { search: { matching: number; comments: Array<{ commentId: string; url: string }> }; counts: { total: number; authors: number; labeled: number } };
+    expect(all.search.matching).toBe(6);
+    expect(all.search.comments[0]).toMatchObject({ commentId: 'UgxExemple0004', url: 'https://www.youtube.com/watch?v=Gu8bnHQaG5s&lc=UgxExemple0004' });
+    expect(all.counts).toMatchObject({ total: 6, authors: 5, labeled: 0 });
+
+    // Avec une question et un tri : la liste et le décompte portent sur les commentaires qui en portent tous les mots.
+    const words = (await (await post({ query: 'la batterie', sort: 'recent', from: 'viewers' })).json()) as { search: { matching: number }; counts: { total: number } };
+    expect(words).toMatchObject({ search: { matching: 1 }, counts: { total: 1 } });
+    // Classement par pertinence : pas de compte de la liste, et pas de décompte pour une question faite de mots vides.
+    const ranked = (await (await post({ query: 'le la les' })).json()) as { search: { matching: number | null }; counts: unknown };
+    expect(ranked).toMatchObject({ search: { matching: null }, counts: null });
+
+    for (const bad of [{ labels: ['humour'] }, { videoId: 'trop-court' }, { sort: 'hasard' }, { collection: 'chaine-inconnue' }, { limit: 0 }, []]) {
+      expect((await post(bad)).status).toBe(400);
+    }
+  });
 });

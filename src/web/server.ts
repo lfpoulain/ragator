@@ -14,6 +14,7 @@ import { guestHourlySetting, getConfig, loadConfig, MODES, PROJECT_ROOT, type Mo
 import { checkOpenAiKey, checkOpenRouterKey, localStatus, PROVIDER_KEYS, publicSettings, readStoredSettings, saveSettings, type ProviderKey, type SettingKey } from '../settings.js';
 import { checkAnthropicKey } from '../providers/anthropic.js';
 import { createAdmin } from './admin.js';
+import { answerComments } from './comments.js';
 import { gatewayConfig, groupPrefix, guestIdentity, isGatewayRequest, isTrustedPeer, peerAddress, trustedNetworks } from './gateway.js';
 import { createAuthThrottle, createGuestLimiter } from './limits.js';
 import { createMcpHttp, serveMcp } from '../mcp/http.js';
@@ -410,6 +411,15 @@ export function createWebServer(
         }
         if (req.method === 'GET' && url.pathname === '/api/stats') return send(res, 200, (await stats(pool)).data);
         if (req.method === 'GET' && url.pathname === '/api/collections') return send(res, 200, { collections: await listCollections(pool) });
+        // Onglet Commentaires : recherche dans les commentaires YouTube et décompte par étiquette, pour les mêmes filtres.
+        if (req.method === 'POST' && url.pathname === '/api/comments') {
+          const body = await readJson(req);
+          try {
+            return send(res, 200, await answerComments(pool, body));
+          } catch (err) {
+            return send(res, 400, { error: err instanceof Error ? err.message : String(err) });
+          }
+        }
         // Vidéos proches d'une vidéo, par leur vecteur (?limit=8, ?collection=…).
         const nearby = req.method === 'GET' ? /^\/api\/videos\/([A-Za-z0-9_-]{11})\/proches$/.exec(url.pathname) : null;
         if (nearby) {

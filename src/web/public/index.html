@@ -319,6 +319,29 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
 @media (max-width: 460px) {
   .bar { padding: 10px 16px; gap: 10px; } main { padding: 18px 16px 24px; }
 }
+/* Onglet Commentaires : étiquettes à cocher, filtres actifs, compteurs et cartes de commentaire. */
+#comments .hero { padding: 36px 0 20px; }
+.tags { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.tag { cursor: pointer; }
+.tag input { position: absolute; opacity: 0; pointer-events: none; }
+.tag span { display: block; padding: 3px 11px; border-radius: 999px; font-size: 13px; color: var(--muted); background: var(--chip); }
+.tag input:checked + span { background: var(--accent-soft); color: var(--accent-ink); }
+.tag input:focus-visible + span { outline: 2px solid var(--accent); }
+.pill { border: 0; border-radius: 999px; padding: 3px 10px; font-size: 13px; cursor: pointer; background: var(--accent-soft); color: var(--accent-ink); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ccounts { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-top: 16px; }
+#ccounts:empty { display: none; }
+#cnote { margin: 12px 4px 0; }
+.comment { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; margin-top: 10px; }
+.comment .cmeta { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.comment .cauthor { border: 0; background: none; padding: 0; cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--text); }
+.comment .cauthor:hover, .comment .cvideo button:hover { color: var(--accent-ink); }
+.comment .cvideo { margin-top: 2px; font-size: 12.5px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.comment .cvideo button { border: 0; background: none; padding: 0; cursor: pointer; color: var(--muted); text-align: left; }
+.comment .ctext { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment .cparent { margin: 8px 0 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.comment .creply { margin: 8px 0 0; padding: 8px 10px; background: var(--panel-2); border-radius: 10px; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment .creply b { display: block; font-size: 12px; color: var(--muted); font-weight: 600; }
+@media (max-width: 760px) { #ccounts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 </style>
 </head>
 <body>
@@ -327,6 +350,7 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
     <div class="brand"><b>Rag<span>ator</span></b><small id="corpus">Corpus</small></div>
     <!--admin--><nav aria-label="Sections">
       <a href="#recherche" id="tab-search" class="on">Rechercher</a>
+      <a href="#commentaires" id="tab-comments">Commentaires</a>
       <a href="#admin" id="tab-admin">Administration</a>
       <a href="#reglages" id="tab-settings">Réglages</a>
     </nav><!--/admin-->
@@ -366,7 +390,40 @@ a.cite:hover { background: var(--accent); color: var(--on-accent); }
     </div>
   </section>
 
-  <!--admin--><section id="admin" class="view" hidden aria-labelledby="admin-title">
+  <!--admin--><section id="comments" class="view" hidden aria-labelledby="comments-title">
+    <div class="hero">
+      <h1 id="comments-title">Que disent les commentaires&nbsp;?</h1>
+      <p>Les mots des spectateurs sous les vidéos : jamais une preuve de ce qu’une vidéo dit ou montre.</p>
+    </div>
+    <form id="cform" class="composer">
+      <label for="cq" class="sr">Mots ou question</label>
+      <textarea id="cq" rows="1" placeholder="Cherchez dans les commentaires, ou laissez vide pour les parcourir…"></textarea>
+      <div class="row">
+        <div class="seg" role="radiogroup" aria-label="Tri">
+          <label title="Avec une question : les commentaires les plus proches par les mots et par le sens. Sans question : les plus récents."><input type="radio" name="csort" value="relevance" checked><span>Pertinence</span></label>
+          <label title="Les plus récents d’abord"><input type="radio" name="csort" value="recent"><span>Récents</span></label>
+          <label title="Les plus aimés d’abord"><input type="radio" name="csort" value="likes"><span>Aimés</span></label>
+        </div>
+        <label class="chan"><span class="sr">Auteurs</span><select id="cfrom"><option value="">Tout le monde</option><option value="viewers">Spectateurs</option><option value="channel">La chaîne</option></select></label>
+        <label class="chan" id="cchan-wrap" hidden><span class="sr">Chaîne</span><select id="ccollection"><option value="">Toutes les chaînes</option></select></label>
+        <span class="spacer"></span>
+        <button class="btn primary" id="csend">Chercher</button>
+      </div>
+      <div class="row tags" role="group" aria-label="Étiquettes posées par le modèle de décision">
+        <label class="tag"><input type="checkbox" name="clabel" value="positive"><span>Positif</span></label>
+        <label class="tag"><input type="checkbox" name="clabel" value="negative"><span>Négatif</span></label>
+        <label class="tag"><input type="checkbox" name="clabel" value="question"><span>Question</span></label>
+        <label class="tag"><input type="checkbox" name="clabel" value="suggestion"><span>Suggestion</span></label>
+        <label class="tag"><input type="checkbox" name="clabel" value="correction"><span>Correction</span></label>
+        <span id="cfilters" class="tags"></span>
+      </div>
+    </form>
+    <div class="stats" id="ccounts"></div>
+    <p class="hint" id="cnote" role="status"></p>
+    <div id="clist"></div>
+  </section>
+
+<section id="admin" class="view" hidden aria-labelledby="admin-title">
     <h1 id="admin-title" class="sr">Administration</h1>
     <div class="adminbar">
       <h2 id="admin-scope">Tout le corpus</h2>
@@ -607,7 +664,7 @@ async function api(path, body) {
 
 /*admin*/
 /* ---------- Onglets ---------- */
-const VIEWS = [['search', 'tab-search', ''], ['admin', 'tab-admin', '#admin'], ['settings', 'tab-settings', '#reglages']];
+const VIEWS = [['search', 'tab-search', ''], ['comments', 'tab-comments', '#commentaires'], ['admin', 'tab-admin', '#admin'], ['settings', 'tab-settings', '#reglages']];
 function route() {
   const current = VIEWS.find(([, , hash]) => hash && location.hash === hash) || VIEWS[0];
   const changed = $(current[0]).hidden;
@@ -618,6 +675,7 @@ function route() {
   if (changed) window.scrollTo(0, 0);
   if (current[0] === 'admin') refreshAdmin(true);
   else if (current[0] === 'settings') loadSettings();
+  else if (current[0] === 'comments') { loadComments(); $('cq').focus(); }
   else $('question').focus();
 }
 window.addEventListener('hashchange', route);
@@ -1061,6 +1119,7 @@ function renderHealth(s, job, corpus) {
   const vectors = e.pending + (e.videos?.pending || 0);
   if (vectors) todo.push(plural(vectors, 'vecteur') + ' en attente');
   if (s.comments && s.comments.pendingVectors) todo.push(plural(s.comments.pendingVectors, 'vecteur') + ' de commentaires en attente');
+  if (s.comments && s.comments.pendingLabels) todo.push(plural(s.comments.pendingLabels, 'commentaire') + ' à étiqueter');
   if (!e.vectorIndex && e.done) todo.push('index vectoriel absent');
   let cls, title, sub;
   if (job.state === 'running') {
@@ -1308,8 +1367,120 @@ api('/api/collections').then((r) => {
   try { const saved = localStorage.getItem('ragator-collection'); if (saved && collections.some((c) => c.key === saved)) select.value = saved; } catch {}
   if (collections.length < 2) select.value = '';
   $('chan-wrap').hidden = collections.length < 2;
+  for (const c of collections) $('ccollection').append(new Option(c.name, c.key));
+  $('cchan-wrap').hidden = collections.length < 2;
   showCorpus();
 }).catch(() => {});
+/* ---------- Commentaires ---------- */
+// Recherche dans les commentaires YouTube et décompte par étiquette (POST /api/comments). Le texte d'un
+// commentaire est écrit par des inconnus : il n'entre dans la page que comme texte.
+const COMMENT_LABELS = { positive: 'Positif', negative: 'Négatif', question: 'Question', suggestion: 'Suggestion', correction: 'Correction' };
+const MATCHED = { mots: 'par les mots', sens: 'par le sens', 'mots et sens': 'mots et sens' };
+const COMMENT_TEXT_CHARS = 1200;
+// Filtres posés en cliquant un auteur ou une vidéo dans la liste.
+const cpicked = { videoId: '', videoTitle: '', author: '', authorName: '' };
+let cseq = 0;
+
+function renderCommentFilters() {
+  const box = $('cfilters'); box.textContent = '';
+  const pill = (label, clear) => { const b = el('button', 'pill', label + ' ×'); b.type = 'button'; b.title = 'Retirer ce filtre'; b.onclick = () => { clear(); loadComments(); }; box.append(b); };
+  if (cpicked.videoId) pill('Vidéo : ' + cpicked.videoTitle, () => { cpicked.videoId = ''; cpicked.videoTitle = ''; });
+  if (cpicked.author) pill('Auteur : ' + cpicked.authorName, () => { cpicked.author = ''; cpicked.authorName = ''; });
+}
+
+function renderCommentCounts(counts, withQuery) {
+  const box = $('ccounts'); box.textContent = '';
+  if (!counts || !counts.total) return;
+  box.append(statCard(withQuery ? 'Portent tous les mots' : 'Commentaires', num(counts.total), 'de ' + plural(counts.authors, 'personne')));
+  for (const [key, label] of Object.entries(COMMENT_LABELS)) {
+    const c = counts.byLabel[key];
+    const share = counts.labeled ? Math.round((100 * c.comments) / counts.labeled) + ' % · ' : '';
+    box.append(statCard(label, counts.labeled ? num(c.comments) : '—', counts.labeled ? share + plural(c.authors, 'personne') : 'pas encore étiquetés'));
+  }
+}
+
+function commentCard(c, threshold) {
+  const box = el('article', 'comment');
+  const meta = el('div', 'cmeta');
+  const author = el('button', 'cauthor', c.author || '(sans pseudo)');
+  author.type = 'button'; author.title = 'Ne garder que les commentaires de cet auteur';
+  author.onclick = () => { cpicked.author = c.authorChannelId || c.author; cpicked.authorName = c.author || '(sans pseudo)'; loadComments(); };
+  meta.append(author);
+  if (c.byChannelOwner) meta.append(el('span', 'badge ok', 'la chaîne'));
+  meta.append(el('span', null, new Date(c.publishedAt).toLocaleDateString('fr-FR', { dateStyle: 'medium' })), el('span', null, '♥ ' + num(c.likes)));
+  if (c.replies && !c.parent) meta.append(el('span', null, plural(c.replies, 'réponse')));
+  for (const [key, label] of Object.entries(COMMENT_LABELS)) {
+    if (!c.labels || c.labels[key] < threshold) continue;
+    const badge = el('span', 'badge idle', label);
+    badge.title = 'Probabilité ' + String(Math.round(c.labels[key] * 100)) + ' % selon le modèle de décision';
+    meta.append(badge);
+  }
+  if (c.matched) meta.append(el('span', 'hint', MATCHED[c.matched] || c.matched));
+  const video = el('div', 'cvideo');
+  const pick = el('button', null, c.videoTitle);
+  pick.type = 'button'; pick.title = 'Ne garder que les commentaires de cette vidéo';
+  pick.onclick = () => { cpicked.videoId = c.videoId; cpicked.videoTitle = c.videoTitle; loadComments(); };
+  const link = newTab(el('a', null, 'voir sur YouTube')); link.href = c.url;
+  video.append(pick, link);
+  box.append(meta, video);
+  if (c.parent) box.append(el('p', 'cparent', 'En réponse à ' + (c.parent.author || '(sans pseudo)') + ' : ' + shorten(c.parent.text, 300)));
+  box.append(el('p', 'ctext', shorten(c.text, COMMENT_TEXT_CHARS)));
+  for (const reply of c.channelReplies.slice(0, 2)) {
+    const r = el('div', 'creply'); r.append(el('b', null, 'Réponse de la chaîne'), document.createTextNode(shorten(reply.text, 600)));
+    box.append(r);
+  }
+  return box;
+}
+
+async function loadComments() {
+  const seq = ++cseq;
+  renderCommentFilters();
+  const query = $('cq').value.trim();
+  const sort = document.querySelector('input[name=csort]:checked').value;
+  const labels = [...document.querySelectorAll('input[name=clabel]:checked')].map((input) => input.value);
+  const body = { limit: 50 };
+  if (query) body.query = query;
+  // « Pertinence » sans question : le serveur liste les plus récents.
+  if (sort !== 'relevance') body.sort = sort;
+  if ($('cfrom').value) body.from = $('cfrom').value;
+  if ($('ccollection').value) body.collection = $('ccollection').value;
+  if (labels.length) body.labels = labels;
+  if (cpicked.videoId) body.videoId = cpicked.videoId;
+  if (cpicked.author) body.author = cpicked.author;
+  $('cnote').textContent = 'Recherche…';
+  let data;
+  try { data = await api('/api/comments', body); }
+  catch (err) {
+    if (seq !== cseq) return;
+    $('cnote').textContent = err.message; $('clist').textContent = ''; $('ccounts').textContent = '';
+    return;
+  }
+  if (seq !== cseq) return;
+  const { search, counts } = data;
+  renderCommentCounts(counts, Boolean(query));
+  const list = $('clist'); list.textContent = '';
+  for (const c of search.comments) list.append(commentCard(c, counts ? counts.threshold : 0.5));
+  const filtered = Boolean(query || labels.length || body.from || body.collection || body.videoId || body.author);
+  let note;
+  if (!search.comments.length) {
+    note = filtered ? 'Aucun commentaire ne correspond.' : 'Aucun commentaire dans la base : déposez des fichiers comments--<id>.json dans Administration.';
+  } else if (search.matching === null) {
+    note = plural(search.comments.length, 'commentaire') + ' classés par pertinence, par les mots et par le sens : un classement, pas une liste complète.';
+  } else {
+    note = (search.matching > search.comments.length ? 'Les ' + num(search.comments.length) + ' premiers sur ' + num(search.matching) : plural(search.matching, 'commentaire'))
+      + (sort === 'likes' ? ', les plus aimés d’abord.' : ', les plus récents d’abord.');
+  }
+  if (counts && counts.total && counts.labeled < counts.total) note += ' Étiquettes : ' + num(counts.labeled) + ' sur ' + num(counts.total) + ' commentaires étiquetés.';
+  if (search.degradedReason) note += ' (' + search.degradedReason + ')';
+  $('cnote').textContent = note;
+}
+
+$('cform').addEventListener('submit', (e) => { e.preventDefault(); loadComments(); });
+$('cq').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); loadComments(); } });
+for (const input of document.querySelectorAll('input[name=csort], input[name=clabel]')) input.addEventListener('change', loadComments);
+$('cfrom').onchange = loadComments;
+$('ccollection').onchange = loadComments;
+
 /* ---------- Réglages ---------- */
 const SERVER_NAMES = { llm: 'Qwen 3.5 9B (réponses)', embedding: 'pplx-embed (vecteurs)', judge: 'Aplomb (juge)' };
 const SERVER_BADGES = { ready: ['ok', 'prêt'], loading: ['warn', 'en préparation'], needs_token: ['warn', 'jeton attendu'], down: ['err', 'injoignable'], error: ['err', 'erreur'] };
